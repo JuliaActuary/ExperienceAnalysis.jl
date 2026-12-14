@@ -47,7 +47,11 @@ multiplies an intensity by exposure. Omit `expected` for observed experience.
 """
 function exposure_table(study::Study, census; issue::Symbol=:issue_date,
                         termination::Symbol=:end_date, event=:event, expected=nothing)
-    rows = [detail for row in Tables.namedtupleiterator(census)
+    # Columns give every census row one concrete type, even when a row vector
+    # mixes `missing` and dates. Otherwise the output rows have several types
+    # and every later pass over them dispatches at run time.
+    columns = Tables.columntable(census)
+    rows = [detail for row in Tables.namedtupleiterator(columns)
             for detail in _study_rows(study, row, issue, termination, event, expected)]
     return isempty(rows) ? NamedTuple[] : rows
 end

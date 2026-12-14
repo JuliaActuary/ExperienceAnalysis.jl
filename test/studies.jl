@@ -48,6 +48,16 @@ end
     @test_throws ArgumentError experience_summary(rows; weight=:face, credibility=LimitedFluctuation())
 end
 
+@testset "Row census with missing end dates gives one row type" begin
+    census = [(issue_date=Date(2023), end_date=Date(2023, 3, 1), event=true),
+              (issue_date=Date(2023), end_date=missing, event=false)]
+    study = Study(Anniversary(Year(1)), EventIntensity(); study_end=Date(2023, 12, 31))
+    rows = exposure_table(study, census; expected=0.1)
+    @test isconcretetype(eltype(rows))
+    @test isequal(rows, exposure_table(study, DataFrame(census); expected=0.1))
+    @test getproperty.(rows, :actual) == [1, 0]
+end
+
 @testset "Target event, censoring, custom columns and assumptions" begin
     schedule = refine(Anniversary(Year(1)), Calendar(Year(1)))
     b = Study(schedule, AnnualProbability())

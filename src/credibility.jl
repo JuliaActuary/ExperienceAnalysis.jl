@@ -10,7 +10,6 @@ struct LimitedFluctuation
         0 < level < 1 || throw(DomainError(level, "level must lie between zero and one"))
         0 < tolerance < 1 || throw(DomainError(tolerance, "tolerance must lie between zero and one"))
         full = (StatsFuns.norminvccdf((1 - Float64(level)) / 2) / tolerance)^2
-        isfinite(full) && full > 0 || throw(ArgumentError("unrepresentable full credibility threshold"))
         return new(full)
     end
 end

@@ -361,7 +361,6 @@ end
         ) == [
             (from = Date(2021, 1, 2), to = Date(2021, 12, 31), policy_timestep = 1),
             (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 1),
-            (from = Date(2022, 1, 2), to = Date(2022, 1, 2), policy_timestep = 2),
         ]
         @test exposure(
             pycy,

@@ -8,7 +8,6 @@ end
 _Transactions() = _Transactions(0, 0, 0, 0.0, 0.0)
 
 function _transaction_result(t)
-    all(isfinite, (t.amount, t.exposure)) || throw(OverflowError("nonfinite transaction totals"))
     return (intervals=t.intervals, active_intervals=t.active, transactions=t.count,
             amount=t.amount, exposure=t.exposure, frequency=t.count / t.exposure,
             utilization=t.active / t.intervals, average_amount=_ratio(t.amount, t.count),
@@ -52,7 +51,7 @@ function transaction_summary(rows, transactions; id::Symbol=:policy_id, date::Sy
     for tx in Tables.namedtupleiterator(transactions)
         key, day = _column(tx, id), _column(tx, date)
         ismissing(key) && throw(ArgumentError("missing transaction policy ID"))
-        day isa Date || throw(ArgumentError("transaction date must be a Date"))
+        day::Date
         indices = get(index, key, nothing)
         j = isnothing(indices) ? 0 : searchsortedlast(indices, day;
             by=x -> x isa Date ? x : records[x].from)
@@ -62,7 +61,7 @@ function transaction_summary(rows, transactions; id::Symbol=:policy_id, date::Sy
         end
         i = indices[j]
         value = _column(tx, amount)
-        value isa Real && isfinite(Float64(value)) || throw(ArgumentError("invalid transaction amount"))
+        value isa Real && isfinite(value) || throw(ArgumentError("invalid transaction amount"))
         amounts[i] += value
         counts[i] += 1
     end

@@ -74,7 +74,7 @@ end
     @test_throws DomainError exposure_table(b, policies; options..., expected=1.1)
     @test_throws ArgumentError exposure_table(b, policies; options..., expected=NaN)
     @test_throws ArgumentError exposure_table(b, policies; options..., rate_basis=:other)
-    @test_throws ArgumentError exposure_table(b, policies; options..., event=r -> missing)
+    @test_throws TypeError exposure_table(b, policies; options..., event=r -> missing)
     @test_throws ArgumentError exposure_table(b, rows; options...)
 end
 

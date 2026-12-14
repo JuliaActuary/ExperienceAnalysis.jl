@@ -38,9 +38,7 @@ end
 # anniversary day. Always add to issue to avoid drift after short months.
 _elapsed(a, b, ::Year) = year(b) - year(a)
 _elapsed(a, b, ::Month) = 12 * (year(b) - year(a)) + month(b) - month(a)
-@static if isdefined(Dates, :Quarter)
-    _elapsed(a, b, ::Dates.Quarter) = div(_elapsed(a, b, Month(1)), 3)
-end
+_elapsed(a, b, ::Dates.Quarter) = div(_elapsed(a, b, Month(1)), 3)
 _elapsed(a, b, ::Week) = div(Dates.value(b - a), 7)
 _elapsed(a, b, ::Day) = Dates.value(b - a)
 
@@ -67,9 +65,9 @@ The timestep is one-based from issue, or `nothing` on a pure calendar basis.
 
 With continuation, a termination observed in the study receives the rest of
 its interval, even beyond study end. A later termination is censored at study
-end. Disable partials to exclude intervals truncated by the corresponding
-study boundary. An ordinary termination on or before study end is retained
-when continuation is off. Non-overlapping dates give an empty vector.
+end. Disable partials to exclude intervals whose natural boundaries fall
+outside the study, regardless of the outcome. Non-overlapping dates give
+an empty vector. The higher-level `exposure_table` caps continuation at study end.
 
 ```jldoctest
 julia> using Dates, ExperienceAnalysis
@@ -96,10 +94,9 @@ function exposure(
     extend = continued_exposure && to <= study_end
     while true
         boundary = min(next_pol, next_cal)
-        boundary > start || throw(ArgumentError("period does not advance the date"))
         natural_end = boundary - Day(1)
         last_period = stop < boundary
-        if last_period && !right_partials && natural_end > study_end && (extend || to > study_end)
+        if !right_partials && natural_end > study_end
             break
         end
         if keep_left

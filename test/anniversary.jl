@@ -381,8 +381,6 @@ end
         ]
 
         # Year(1), no right partials, with/without continued_exposure
-        # QUESTION: Should the first component of this keep the last exposure
-        # since it is shorter due to a termination, not because it was cut off by study end?
         @test exposure(
             py,
             Date(2020, 1, 1),
@@ -393,7 +391,6 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 12, 31), policy_timestep = 1),
             (from = Date(2021, 1, 1), to = Date(2021, 12, 31), policy_timestep = 2),
-            (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 3),
         ]
         @test exposure(
             py,
@@ -449,7 +446,6 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 1, 31), policy_timestep = 1),
             (from = Date(2020, 2, 1), to = Date(2020, 2, 29), policy_timestep = 2),
-            (from = Date(2020, 3, 1), to = Date(2020, 3, 1), policy_timestep = 3),
         ]
         @test exposure(
             pm,
@@ -505,7 +501,6 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 12, 31), policy_timestep = 1),
             (from = Date(2021, 1, 1), to = Date(2021, 12, 31), policy_timestep = 2),
-            (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 3),
         ]
         @test exposure(
             py,
@@ -561,7 +556,6 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 1, 31), policy_timestep = 1),
             (from = Date(2020, 2, 1), to = Date(2020, 2, 29), policy_timestep = 2),
-            (from = Date(2020, 3, 1), to = Date(2020, 3, 1), policy_timestep = 3),
         ]
         @test exposure(
             pm,

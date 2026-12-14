@@ -6,7 +6,7 @@ Choose the annual input and event convention together. For a row with exposure i
 
 | `rate_basis` | Annual input | Expected events | Target event exposure |
 |---|---|---|---|
-| `:probability` (default) | Probability `q` between 0 and 1 | `1 - (1 - q)^t` | Continue through interval end |
+| `:probability` (default) | Probability `q` between 0 and 1 | `1 - (1 - q)^t` | Continue through the earlier of interval end and study end |
 | `:intensity` | Nonnegative intensity `m` | `m * t` | Through the event day |
 
 The probability conversion uses a constant force within each row. Under either method, split wherever the assumption changes. Competing exits stop on their recorded dates. The observed `rate` is events divided by exposure years. With partial intervals it need not equal a fitted annual probability.

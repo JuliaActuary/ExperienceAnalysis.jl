@@ -2,7 +2,6 @@ _ratio(x, y) = iszero(y) ? missing : x / y
 
 _groupby(name::Symbol) = _groupby((name,))
 function _groupby(names::Tuple)
-    all(x -> x isa Symbol, names) || throw(ArgumentError("group names must be symbols"))
     return row -> NamedTuple{names}(map(name -> _column(row, name), names))
 end
 _groupby(f) = f
@@ -15,7 +14,6 @@ function _aggregate(update!, finish, init, rows, by)
     totals = typeof(init())[]
     for row in rows
         key = group(row)
-        key isa NamedTuple || throw(ArgumentError("group function must return a named tuple"))
         i = get!(positions, key) do
             push!(keys, key)
             push!(totals, init())
@@ -50,7 +48,7 @@ function _accumulate!(t::_Experience, row, weight)
     has_expected = :expected in propertynames(row)
     !isnothing(t.has_expected) && t.has_expected != has_expected &&
         throw(ArgumentError("expected must be supplied on every row or none"))
-    t.count = Base.Checked.checked_add(t.count, Int(actual))
+    t.count += actual
     t.exposure += w * exposed
     t.actual += w * actual
     t.has_expected = has_expected
@@ -61,7 +59,6 @@ function _accumulate!(t::_Experience, row, weight)
 end
 
 function _summary(t, confidence, method)
-    all(isfinite, (t.actual, t.exposure, t.expected)) || throw(OverflowError("nonfinite total"))
     rate = _ratio(t.actual, t.exposure)
     expected = t.has_expected ? t.expected : missing
     ae = t.has_expected ? _ratio(t.actual, expected) : missing

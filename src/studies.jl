@@ -26,7 +26,7 @@ _lookup(row, value::Real) = value
 _lookup(row, f) = f(row)
 
 function _nonnegative(value, label)
-    value isa Real && isfinite(value) && value >= 0 && isfinite(Float64(value)) ||
+    value isa Real && isfinite(value) && value >= 0 ||
         throw(ArgumentError("$label must be a finite nonnegative number, got $value"))
     return Float64(value)
 end
@@ -36,7 +36,6 @@ function _expected(row, rates, basis)
     if basis === :intensity
         return _nonnegative(rate * row.exposure, "expected events")
     end
-    rate <= 1 || throw(DomainError(rate, "annual probability exceeds one"))
     return -expm1(row.exposure * log1p(-rate))
 end
 
@@ -46,23 +45,25 @@ function _study_rows(basis, row, issue, termination, event, expected, rate_basis
         name in propertynames(row) && throw(ArgumentError("rename reserved census column $name"))
     end
     start = _column(row, issue)
-    stop = _column(row, termination)
+    recorded_end = _column(row, termination)
     target = isnothing(event) ? false : _lookup(row, event)
-    target isa Bool || throw(ArgumentError("event must resolve to true or false"))
-    if ismissing(stop)
+    stop = if ismissing(recorded_end)
         target && throw(ArgumentError("a target event needs an end date"))
         study_end == typemax(Date) && throw(ArgumentError("open policies need study_end"))
-        stop = typemax(Date)
+        typemax(Date)
+    else
+        recorded_end
     end
-    start isa Date && stop isa Date || throw(ArgumentError("issue and end must be dates"))
     intervals = exposure(basis, start, stop, target && rate_basis === :probability;
                          study_end=study_end, options...)
     return map(intervals) do interval
-        observed = target && stop <= study_end && interval.from <= stop <= interval.to
-        detail = merge(row, interval)
+        # Apply the same observation window before any user-supplied fraction or rate.
+        finish = min(interval.to, study_end)
+        observed = target && interval.from <= stop <= finish
+        detail = merge(row, interval, (to=finish,))
         years = if isnothing(fraction)
             origin = isnothing(basis.pol_period) ? nothing : start
-            exposure_fraction(interval.from, interval.to; issue=origin)
+            exposure_fraction(interval.from, finish; issue=origin)
         else
             _nonnegative(fraction(detail), "exposure fraction")
         end
@@ -86,7 +87,7 @@ names are reserved. An open spell can have a missing end with a finite study end
 
 `event` is a Boolean column name, a predicate on a census row, or `nothing` for
 a study without terminating events. For `:probability`, continue the target
-event to interval end and convert an annual probability q to 1 − (1 − q)^exposure.
+event to the earlier of interval end and study end. Convert an annual probability q to 1 − (1 − q)^exposure.
 For `:intensity`, stop on the event date and multiply the annual intensity by
 exposure. `expected` supplies that annual input as a number, a column name or a
 function of the expanded row. Leave it out for observed experience only.
@@ -101,7 +102,6 @@ function exposure_table(basis::AnniversaryCalendar, census;
                         study_end::Date=typemax(Date), left_partials::Bool=true,
                         right_partials::Bool=true)
     rate_basis in (:probability, :intensity) || throw(ArgumentError("unknown rate basis $rate_basis"))
-    study_start <= study_end || throw(DomainError(study_start, "study starts after $study_end"))
     options = (study_start=study_start, left_partials=left_partials, right_partials=right_partials)
     rows = [detail for row in Tables.namedtupleiterator(census)
             for detail in _study_rows(basis, row, issue, termination, event, expected,

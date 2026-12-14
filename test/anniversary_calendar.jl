@@ -2,8 +2,8 @@ using ExperienceAnalysis
 using Dates
 using Test
 
-pycy = refine(Anniversary(Year(1)), Calendar(Year(1)))
-pmcm = refine(Anniversary(Month(1)), Calendar(Month(1)))
+pycy = Split(Anniversary(Year(1)), Calendar(Year(1)))
+pmcm = Split(Anniversary(Month(1)), Calendar(Month(1)))
 
 @testset "AnniversaryCalendar, left_partial and start_date" begin
     @testset "study_start > from, study_start not on anniv, left partials do exist" begin

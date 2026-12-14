@@ -20,7 +20,7 @@ See [exposure conventions](intervals.md) for combined schedules, leap years and 
 Anniversary
 Calendar
 Cutpoints
-refine
+Split
 policy_step
 exposure_fraction
 ```

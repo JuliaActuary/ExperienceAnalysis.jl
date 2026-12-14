@@ -4,7 +4,7 @@ Version 3 requires Julia 1.10 or later. Choose an observation model explicitly, 
 
 | In 2.x | In 3.x |
 |---|---|
-| `AnniversaryCalendar(p, c)` | `refine(Anniversary(p), Calendar(c))` |
+| `AnniversaryCalendar(p, c)` | `Split(Anniversary(p), Calendar(c))` |
 | `AnniversaryCalendar(p, nothing)` or `AnniversaryCalendar(nothing, c)` | `Anniversary(p)` or `Calendar(c)` |
 | Study window and partial flags on `exposure` | Pass them to `Study(schedule, model; ...)` |
 | `exposure(basis, issue, stop, continued_exposure)` | `exposure(study, issue, stop; event=is_target)` |

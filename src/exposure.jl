@@ -36,19 +36,42 @@ struct Cutpoints <: Schedule
     Cutpoints(dates) = new(sort!(unique!(collect(Date, dates))))
 end
 
-struct Refinement{A<:Schedule,B<:Schedule} <: Schedule
-    a::A
-    b::B
+"""
+    Split(schedule, others...)
+
+Start a new interval on every boundary of every schedule given. Each
+interval ends at the next boundary of any of them. Boundaries that coincide
+count once, and the order of the schedules does not matter. A `Split` inside
+a `Split` is flattened.
+
+```jldoctest
+julia> using Dates, ExperienceAnalysis
+
+julia> Split(Cutpoints([Date(2024, 7, 1)]), Split(Cutpoints([Date(2025, 1, 1)])))
+Split(Cutpoints([Date("2024-07-01")]), Cutpoints([Date("2025-01-01")]))
+```
+"""
+struct Split{T<:Tuple{Schedule,Vararg{Schedule}}} <: Schedule
+    schedules::T
+    function Split(schedule::Schedule, others::Schedule...)
+        schedules = _flatten((schedule, others...))
+        return new{typeof(schedules)}(schedules)
+    end
 end
 
-"""
-    refine(schedule, others...)
+_parts(s::Schedule) = (s,)
+_parts(s::Split) = s.schedules
+_flatten(::Tuple{}) = ()
+_flatten(t::Tuple) = (_parts(first(t))..., _flatten(Base.tail(t))...)
 
-Return the common refinement. An interval ends at the next boundary of any
-input schedule. Coincident boundaries count once, in any order.
-"""
-refine(s::Schedule) = s
-refine(a::Schedule, b::Schedule, rest::Schedule...) = refine(Refinement(a, b), rest...)
+function Base.show(io::IO, s::Split)
+    print(io, "Split(")
+    for (i, schedule) in enumerate(s.schedules)
+        i > 1 && print(io, ", ")
+        show(io, schedule)
+    end
+    print(io, ")")
+end
 
 # Locate the containing interval directly. Month/year distances can overcount
 # by one before the anniversary day. Always add to issue to avoid drift.
@@ -85,9 +108,13 @@ function _bounds(s::Cutpoints, issue, date)
             i == length(s.dates) ? typemax(Date) : s.dates[i + 1])
 end
 
-function _bounds(s::Refinement, issue, date)
-    a, b = _bounds(s.a, issue, date)
-    c, d = _bounds(s.b, issue, date)
+# Latest start and earliest end. Recursing over the tuple, inlined, keeps the
+# speed of nested pairs; map with maximum and minimum was about 5% slower.
+@inline _bounds(s::Split, issue, date) = _bounds_all(s.schedules, issue, date)
+@inline _bounds_all(t::Tuple{Schedule}, issue, date) = _bounds(first(t), issue, date)
+@inline function _bounds_all(t::Tuple, issue, date)
+    a, b = _bounds(first(t), issue, date)
+    c, d = _bounds_all(Base.tail(t), issue, date)
     return max(a, c), min(b, d)
 end
 

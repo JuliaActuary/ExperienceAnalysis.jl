@@ -3,7 +3,7 @@
     cutoff = Date(2025, 3, 31)
     later = Date(2026, 12, 31)
     a, b = Anniversary(Year(1)), Calendar(Year(1))
-    for schedule in (a, b, refine(a, b))
+    for schedule in (a, b, Split(a, b))
         p = Study(schedule, AnnualProbability())
         @test only(exposure(p, issue, cutoff)).until == cutoff + Day(1)
         @test only(exposure(p, issue, cutoff; event=true)).until == Date(2026)
@@ -39,7 +39,7 @@ end
         cal in (nothing, Month(3), Year(1)),
         cutoff in (Date(2024, 2, 29), Date(2024, 3, 1), Date(2024, 12, 31))
         a = Anniversary(step)
-        basis = isnothing(cal) ? a : refine(a, Calendar(cal))
+        basis = isnothing(cal) ? a : Split(a, Calendar(cal))
         stop = Date(2025, 2, 1)
         original = exposure(Study(basis, EventIntensity()), start, stop)
         clipped = [(max(x.from, cutoff), x.until) for x in original if x.until > cutoff]

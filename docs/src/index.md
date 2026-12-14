@@ -82,17 +82,17 @@ A schedule gives the dates where a new interval starts.
 | `Anniversary(Year(1))` | Each policy anniversary | Rates depend on policy year |
 | `Calendar(Year(1))` | Each January 1 | Rates or reports depend on calendar year |
 | `Cutpoints(dates)` | The dates you give | A rate or rule changes on a known date |
-| `refine(a, b, ...)` | Every date from each input schedule | More than one of these applies |
+| `Split(a, b, ...)` | Every date from each schedule given | More than one of these applies |
 
 Other periods also work, such as `Anniversary(Month(1))` or `Calendar(Quarter(1))`. This policy was issued on July 1, 2023 and ended on September 30, 2024. Each schedule gives different start dates:
 
 ```@example overview
 issue, stop = Date(2023, 7, 1), Date(2024, 9, 30)
 starts(schedule) = getproperty.(exposure(Study(schedule, EventIntensity()), issue, stop), :from)
-@assert starts(refine(Anniversary(Year(1)), Calendar(Year(1)))) == [issue, Date(2024), Date(2024, 7, 1)] # hide
+@assert starts(Split(Anniversary(Year(1)), Calendar(Year(1)))) == [issue, Date(2024), Date(2024, 7, 1)] # hide
 (anniversary=starts(Anniversary(Year(1))),
  calendar=starts(Calendar(Year(1))),
- both=starts(refine(Anniversary(Year(1)), Calendar(Year(1)))))
+ both=starts(Split(Anniversary(Year(1)), Calendar(Year(1)))))
 ```
 
 [Exposure conventions](intervals.md) gives the details for each schedule, the study dates and intervals cut short.

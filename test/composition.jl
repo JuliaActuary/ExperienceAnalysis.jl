@@ -1,12 +1,25 @@
-@testset "Common refinement" begin
+@testset "Split construction" begin
+    a, b = Anniversary(Year(1)), Calendar(Year(1))
+    c = Cutpoints([Date(2024, 7, 1)])
+    @test Split(a, Split(b, c)).schedules === (a, b, c)
+    @test Split(Split(a, b), Split(c)).schedules === (a, b, c)
+    @test Split(a).schedules === (a,)
+    @test repr(Split(a, b)) == "Split($(repr(a)), $(repr(b)))"
+    @test repr(Split(c, Split(c))) == "Split($(repr(c)), $(repr(c)))"
+    @test_throws MethodError Split()
+    @test_throws MethodError Split((a, b))
+    @test isconcretetype(typeof(Split(a, b, c)))
+end
+
+@testset "Split schedules" begin
     a, b = Anniversary(Year(1)), Calendar(Quarter(1))
     issue, stop = Date(2020, 2, 29), Date(2025, 4, 16)
     change = Date(2024, 3, 7)
     c = Cutpoints([change, Date(2024), change, issue, Date(2024, 2, 29)])
     intervals(s) = exposure(Study(s, EventIntensity()), issue, stop; event=true)
-    rows = intervals(refine(a, b, c))
-    @test rows == intervals(refine(a, refine(b, c))) == intervals(refine(c, b, a))
-    @test intervals(refine(a, a)) == intervals(refine(a, Cutpoints(Date[]))) == intervals(a)
+    rows = intervals(Split(a, b, c))
+    @test rows == intervals(Split(a, Split(b, c))) == intervals(Split(c, b, a))
+    @test intervals(Split(a, a)) == intervals(Split(a, Cutpoints(Date[]))) == intervals(a)
     @test getproperty.(rows, :from) == sort(union([r.from for r in intervals(a)],
         [r.from for r in intervals(b)], [r.from for r in intervals(c)]))
     @test all(i -> rows[i].until == rows[i+1].from, 1:length(rows)-1)
@@ -17,7 +30,7 @@
 
     census = [(policy_id=1, issue_date=issue, end_date=stop, event=true)]
     table(s) = exposure_table(Study(s, EventIntensity()), census; expected=0.04)
-    detail = table(refine(a, b, c))
+    detail = table(Split(a, b, c))
     @test [NamedTuple{keys(first(rows))}(r) for r in detail] == rows
     for s in (a, b, c)
         coarse = table(s)
@@ -48,7 +61,7 @@ end
 @testset "Conditional survival composes over a fixed window" begin
     census = [(issue_date=Date(2024), end_date=Date(2024, 12, 31), event=false)]
     a = Anniversary(Year(1))
-    halves = refine(a, Cutpoints([Date(2024, 7, 2)]))
+    halves = Split(a, Cutpoints([Date(2024, 7, 2)]))
     observe(s) = exposure_table(Study(s, AnnualProbability()), census; expected=0.19)
     full, split = observe(a), observe(halves)
     @test 1 - prod(r -> 1 - r.expected, split) ≈ only(full).expected

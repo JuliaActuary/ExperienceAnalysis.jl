@@ -59,7 +59,7 @@ end
 end
 
 @testset "Target event, censoring, custom columns and assumptions" begin
-    schedule = refine(Anniversary(Year(1)), Calendar(Year(1)))
+    schedule = Split(Anniversary(Year(1)), Calendar(Year(1)))
     b = Study(schedule, AnnualProbability())
     policies = [(start=Date(2023, 7, 1), stop=Date(2024, 1, 1), event=true)]
     options = (issue=:start, termination=:stop)

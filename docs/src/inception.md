@@ -57,7 +57,7 @@ length(deaths), sum(r.actual for r in deaths), sum(r.actual for r in lapses)
 # (125063, 1139, 4597)
 ```
 
-Anniversary rows keep `policy_year` constant within each row, so the select and lapse terms are exact. Attained age changes during the row. The model evaluates mortality at the midpoint. For a Gompertz slope of 0.09, this approximates the integrated hazard over a year to within about 0.03%. Refine the schedule, for example with `refine(Anniversary(Year(1)), Calendar(Year(1)))` or `Anniversary(Month(1))`, if hazards change faster or if a calendar-year term enters the model.
+Anniversary rows keep `policy_year` constant within each row, so the select and lapse terms are exact. Attained age changes during the row. The model evaluates mortality at the midpoint. For a Gompertz slope of 0.09, this approximates the integrated hazard over a year to within about 0.03%. Use a finer schedule, such as `Split(Anniversary(Year(1)), Calendar(Year(1)))` or `Anniversary(Month(1))`, if hazards change faster or if a calendar-year term enters the model.
 
 Compute covariates once, outside the model. The sampler then evaluates the likelihood thousands of times without repeating any date arithmetic.
 

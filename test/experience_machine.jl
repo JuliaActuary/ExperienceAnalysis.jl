@@ -15,7 +15,7 @@ using Distributions, StableRNGs
     # Match the simulation's fixed daily probability even in leap years.
     fraction(a, b) = Dates.value(b - a) / 365.25
     anniversary = ExperienceAnalysis.Anniversary(Year(1))
-    for basis in (refine(anniversary, Calendar(Year(1))),
+    for basis in (Split(anniversary, Calendar(Year(1))),
                   ExperienceAnalysis.Calendar(Year(1)), anniversary)
         # Bound peak memory while exercising the public study path.
         events = zeros(Int, 2)

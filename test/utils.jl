@@ -3,7 +3,7 @@
 # old cases referred to the first (anniversary) schedule, or nothing.
 _fixture_period(s::Calendar) = nothing
 _fixture_period(s::Anniversary) = s.period
-_fixture_period(s::ExperienceAnalysis.Refinement) = _fixture_period(s.a)
+_fixture_period(s::Split) = _fixture_period(first(s.schedules))
 
 function fixture_intervals(schedule, issue, last_day, event=false; kwargs...)
     study = Study(schedule, AnnualProbability(); kwargs...)

@@ -48,7 +48,7 @@ Version 3 requires Julia 1.10 or later. See the [migration guide](docs/src/migra
 | Add Poisson intervals and credibility | `experience_summary(rows; confidence=0.95, credibility=LimitedFluctuation())` |
 | Estimate a Bayesian intensity | `gamma_posterior(intensity_rows; shape=2, rate=50)` |
 | Fit a custom model | `study_loglikelihood(r -> q[r.group], rows)` |
-| Split on anniversaries and January 1 | `refine(basis, Calendar(Year(1)))` |
+| Split on anniversaries and January 1 | `Split(basis, Calendar(Year(1)))` |
 | Pool batches | `experience_totals(batch1) + experience_totals(batch2)` |
 | Measure January through March | `exposure_fraction(Date(2025), Date(2025, 4, 1))` |
 | Analyze withdrawals | `transaction_summary(at_risk_rows, withdrawals)` |

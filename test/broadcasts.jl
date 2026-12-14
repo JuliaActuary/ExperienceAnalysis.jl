@@ -3,7 +3,7 @@ using Dates
 using Test
 
 py = ExperienceAnalysis.Anniversary(Year(1))
-pycy = refine(Anniversary(Year(1)), Calendar(Year(1)))
+pycy = Split(Anniversary(Year(1)), Calendar(Year(1)))
 cy = ExperienceAnalysis.Calendar(Year(1))
 
 @testset "broadcasting works" begin

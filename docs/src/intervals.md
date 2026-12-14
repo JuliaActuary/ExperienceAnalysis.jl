@@ -4,14 +4,14 @@ A `Study` splits each policy into exposure rows. This page explains which dates 
 
 ## Choose the boundaries
 
-Each schedule specifies dates on which a new interval starts. `refine` uses the union of those dates. It gives the coarsest schedule that respects every input boundary. Reordering, regrouping or repeating inputs produces the same intervals.
+Each schedule specifies dates on which a new interval starts. `Split` uses the union of those dates. It gives the coarsest schedule that respects every input boundary. Reordering, regrouping or repeating inputs produces the same intervals.
 
 | Schedule | Boundaries |
 |---|---|
 | `Anniversary(Year(1))` | Policy anniversaries |
 | `Calendar(Quarter(1))` | Calendar quarters |
 | `Cutpoints(dates)` | Specific dates, such as a change in rates |
-| `refine(Anniversary(Year(1)), Calendar(Year(1)))` | Policy anniversaries and January 1 |
+| `Split(Anniversary(Year(1)), Calendar(Year(1)))` | Policy anniversaries and January 1 |
 
 Periods must be positive. Monthly anniversaries from January 31 return to March 31 after February. February 29 maps to February 28 in common years and returns to February 29 in leap years. For a standalone `Cutpoints` schedule, provide a study end to continue an event beyond the final cut.
 
@@ -20,7 +20,7 @@ using Dates, ExperienceAnalysis
 annual = Anniversary(Year(1))
 calendar = Calendar(Year(1))
 change = Cutpoints([Date(2024, 2, 1)])
-schedule = refine(annual, calendar, change)
+schedule = Split(annual, calendar, change)
 issue, stop = Date(2023, 7, 1), Date(2024, 2, 10)
 study = Study(schedule, EventIntensity())
 rows = exposure(study, issue, stop; event=true)
@@ -44,12 +44,12 @@ Census and study dates are inclusive. Output intervals are half-open. The date t
 
 A policy's first row starts on its issue date, or on the study start if that is later. The next rows start on the calendar dates.
 
-With `Calendar` alone, a row can cross a policy anniversary. The policy below was issued on July 1, 2023. Its second row runs through 2024 and crosses the anniversary on July 1, 2024, but its `policy_year` is 1 because that is the policy year on January 1. Add `Anniversary(Year(1))` with `refine` so that each row has one policy year.
+With `Calendar` alone, a row can cross a policy anniversary. The policy below was issued on July 1, 2023. Its second row runs through 2024 and crosses the anniversary on July 1, 2024, but its `policy_year` is 1 because that is the policy year on January 1. Combine it with `Anniversary(Year(1))` in a `Split` so that each row has one policy year.
 
 ```@example intervals
 yearly = Study(calendar, EventIntensity())
 crossing = exposure(yearly, issue, Date(2024, 12, 31))
-split_rows = exposure(Study(refine(annual, calendar), EventIntensity()), issue, Date(2024, 12, 31))
+split_rows = exposure(Study(Split(annual, calendar), EventIntensity()), issue, Date(2024, 12, 31))
 @assert getproperty.(crossing, :policy_year) == [1, 1] # hide
 @assert getproperty.(split_rows, :policy_year) == [1, 1, 2] # hide
 (calendar_only=[(r.from, r.policy_year) for r in crossing],

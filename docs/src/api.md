@@ -22,8 +22,10 @@ Calendar
 Cutpoints
 Split
 policy_step
-exposure_fraction
+ActualActualPolicy
 ```
+
+ExperienceAnalysis also exports `yearfrac`, `DayCount` and the day count conventions of [DayCounts.jl](https://juliafinance.github.io/DayCounts.jl/dev/): `Actual365Fixed`, `Actual360`, `ActualActualISDA`, `ActualActualICMA`, `Thirty360`, `ThirtyE360` and `ThirtyE360ISDA`.
 
 ## Policy and census exposure
 

@@ -13,7 +13,7 @@ using Distributions, StableRNGs
     end
 
     # Match the simulation's fixed daily probability even in leap years.
-    fraction(a, b) = Dates.value(b - a) / 365.25
+    daycount = Actual36525()
     anniversary = ExperienceAnalysis.Anniversary(Year(1))
     for basis in (Split(anniversary, Calendar(Year(1))),
                   ExperienceAnalysis.Calendar(Year(1)), anniversary)
@@ -21,7 +21,7 @@ using Distributions, StableRNGs
         events = zeros(Int, 2)
         expected = zeros(2)
         for batch in Iterators.partition(census, 25_000)
-            study = Study(basis, AnnualProbability(); study_end=cutoff, fraction)
+            study = Study(basis, AnnualProbability(); study_end=cutoff, daycount)
             rows = exposure_table(study, batch; expected=annual)
             for row in rows
                 cut = basis === anniversary && row.issue_date + Year(row.policy_year) - Day(1) > cutoff

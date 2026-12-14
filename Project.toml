@@ -5,10 +5,12 @@ version = "3.0.0"
 
 [deps]
 Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
+DayCounts = "44e31299-2c53-5a9b-9141-82aa45d7972f"
 StatsFuns = "4c63d2b9-4356-54db-8cca-17b64c39e42c"
 Tables = "bd369af6-aec1-5ad0-b16a-f7cc5008161c"
 
 [compat]
+DayCounts = "0.1"
 StatsFuns = "1, 2"
 Tables = "1"
 julia = "1.10"

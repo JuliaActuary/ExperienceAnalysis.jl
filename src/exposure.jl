@@ -119,24 +119,50 @@ end
 end
 
 """
-    exposure_fraction(from, until; issue=nothing)
+    ActualActualPolicy(issue)
+    ActualActualPolicy()
 
-Years in the half-open interval `[from, until)`. Use actual days in each
-calendar year, or each policy year when `issue` is supplied. An empty
-interval has zero exposure.
+Actual/Actual on policy years: the days in an interval divided by the days
+in the policy year that contains them. Policy years start on the
+anniversaries of `issue`. This is Actual/Actual ICMA with an annual schedule
+of anniversaries. It is the default day count of `Study`, which uses
+`ActualActualPolicy()` and fills in each policy's issue date.
+
+```jldoctest
+julia> using Dates, ExperienceAnalysis
+
+julia> yearfrac(Date(2024, 2, 29), Date(2025, 2, 28), ActualActualPolicy(Date(2020, 2, 29)))
+1.0
+```
 """
-function exposure_fraction(from::Date, until::Date; issue=nothing)
-    from <= until || throw(DomainError(until, "end precedes start"))
-    origin = isnothing(issue) ? Date(year(from), 1, 1) : issue
-    origin <= from || throw(DomainError(from, "interval starts before issue"))
-    i = _step(Year(1), origin, from)
-    a, b = origin + Year(i - 1), origin + Year(i)
+struct ActualActualPolicy{T<:Union{Nothing,Date}} <: DayCount
+    issue::T
+end
+ActualActualPolicy() = ActualActualPolicy(nothing)
+
+function Base.show(io::IO, dc::ActualActualPolicy)
+    print(io, "ActualActualPolicy(")
+    isnothing(dc.issue) || show(io, dc.issue)
+    print(io, ")")
+end
+
+function DayCounts.yearfrac(from::Date, until::Date, dc::ActualActualPolicy{Date})
+    from > until && return -yearfrac(until, from, dc)
+    issue = dc.issue
+    issue <= from || throw(DomainError(from, "interval starts before issue $issue"))
+    i = _step(Year(1), issue, from)
+    a, b = issue + Year(i - 1), issue + Year(i)
     until <= b && return Dates.value(until - from) / Dates.value(b - a)
-    j = _step(Year(1), origin, until)
-    c, d = origin + Year(j - 1), origin + Year(j)
+    j = _step(Year(1), issue, until)
+    c, d = issue + Year(j - 1), issue + Year(j)
     return Dates.value(b - from) / Dates.value(b - a) + (j - i - 1) +
            Dates.value(until - c) / Dates.value(d - c)
 end
+
+# The day count for one policy: the study's, with the policy's issue date
+# when the study uses the policy-year default.
+_for_policy(dc::DayCount, issue) = dc
+_for_policy(::ActualActualPolicy{Nothing}, issue) = ActualActualPolicy(issue)
 
 abstract type ObservationModel end
 
@@ -148,31 +174,32 @@ struct EventIntensity <: ObservationModel end
 
 """
     Study(schedule, model; study_start=typemin(Date), study_end=typemax(Date),
-          left_partials=true, right_partials=true, fraction=nothing)
+          left_partials=true, right_partials=true, daycount=ActualActualPolicy())
 
 Pair a boundary schedule with `AnnualProbability()` or `EventIntensity()`.
 Study dates are inclusive. Disable a partial to exclude intervals whose
 natural boundary lies outside the corresponding end of the study.
 
-The default counts years from issue, independently of the schedule.
-Supply `fraction=exposure_fraction` for calendar years or a function of
-two dates, inclusive start and exclusive end.
+The exposure of a row from `from` to `until` is `yearfrac(from, until, daycount)`.
+The default counts actual days in each policy year, whatever the schedule.
+Pass any DayCounts.jl convention instead, such as `ActualActualISDA()` for
+actual days in each calendar year or `Actual365Fixed()`.
 """
-struct Study{S<:Schedule,M<:ObservationModel,F}
+struct Study{S<:Schedule,M<:ObservationModel,D<:DayCount}
     schedule::S
     model::M
     study_start::Date
     study_end::Date
     left_partials::Bool
     right_partials::Bool
-    fraction::F
+    daycount::D
 
     function Study(schedule::S, model::M; study_start::Date=typemin(Date),
                    study_end::Date=typemax(Date), left_partials::Bool=true,
-                   right_partials::Bool=true, fraction=nothing) where {S<:Schedule,M<:ObservationModel}
+                   right_partials::Bool=true,
+                   daycount::D=ActualActualPolicy()) where {S<:Schedule,M<:ObservationModel,D<:DayCount}
         study_start <= study_end || throw(DomainError(study_start, "study starts after $study_end"))
-        new{S,M,typeof(fraction)}(schedule, model, study_start, study_end,
-                                  left_partials, right_partials, fraction)
+        new{S,M,D}(schedule, model, study_start, study_end, left_partials, right_partials, daycount)
     end
 end
 Base.broadcastable(s::Study) = Ref(s)
@@ -217,6 +244,7 @@ function exposure(study::Study{S,M}, issue::Date, end_date::Union{Missing,Date};
     horizon = _after(study.study_end)
     observed_stop = _after(min(stop, study.study_end))
     target = event && stop <= study.study_end
+    daycount = _for_policy(study.daycount, issue)
     while start < observed_stop
         left, right = _bounds(study.schedule, issue, start)
         !study.right_partials && right > horizon && break
@@ -224,8 +252,7 @@ function exposure(study::Study{S,M}, issue::Date, end_date::Union{Missing,Date};
             observed = target && stop < right
             until = _until(study.model, min(right, horizon), observed_stop, observed)
             until == typemax(Date) && throw(ArgumentError("open interval needs a finite study end"))
-            years = isnothing(study.fraction) ? exposure_fraction(start, until; issue) :
-                    study.fraction(start, until)
+            years = yearfrac(start, until, daycount)
             isfinite(years) && years > 0 || throw(DomainError(years, "expected positive finite exposure"))
             push!(rows, (from=start, until=until, policy_year=_step(Year(1), issue, start),
                          exposure=Float64(years), actual=Int(observed), model=study.model))

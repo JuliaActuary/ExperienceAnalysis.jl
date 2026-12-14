@@ -26,3 +26,11 @@ end
     @test_throws ArgumentError exposure(Study(schedule, AnnualProbability()), Date(2024), missing)
     @test_throws MethodError exposure(study, Date(2024), Date(2025), true)
 end
+
+# Custom day count conventions, defined the way a user would define one.
+struct Actual36525 <: DayCount end
+ExperienceAnalysis.yearfrac(from::Date, until::Date, ::Actual36525) = Dates.value(until - from) / 365.25
+struct FixedYears <: DayCount
+    years::Float64
+end
+ExperienceAnalysis.yearfrac(::Date, ::Date, dc::FixedYears) = dc.years

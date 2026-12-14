@@ -1,12 +1,34 @@
-using DataFrames
+using DataFrames, StableRNGs
 
-@testset "Year fractions" begin
-    @test exposure_fraction(Date(2024), Date(2025)) == 1
-    @test exposure_fraction(Date(2023, 12, 31), Date(2024, 1, 2)) ≈ 1/365 + 1/366
-    @test exposure_fraction(Date(2023), Date(2026)) == 3
-    @test exposure_fraction(Date(2023, 2, 28), Date(2024, 2, 29); issue=Date(2020, 2, 29)) == 1
-    @test_throws DomainError exposure_fraction(Date(2022), Date(2021))
-    @test_throws DomainError exposure_fraction(Date(2022), Date(2023); issue=Date(2024))
+@testset "Policy-year day count" begin
+    policy = ActualActualPolicy(Date(2020, 2, 29))
+    @test yearfrac(Date(2023, 2, 28), Date(2024, 2, 29), policy) == 1
+    @test yearfrac(Date(2020, 2, 29), Date(2023, 2, 28), policy) == 3
+    @test yearfrac(Date(2023, 12, 31), Date(2024, 3, 1), policy) ≈ 60/366 + 1/365
+    @test yearfrac(Date(2024, 2, 29), Date(2023, 2, 28), policy) == -1
+    @test yearfrac(Date(2021), Date(2021), policy) == 0
+    @test_throws DomainError yearfrac(Date(2019), Date(2021), policy)
+    @test_throws MethodError yearfrac(Date(2023), Date(2024), ActualActualPolicy())
+    @test repr(ActualActualPolicy()) == "ActualActualPolicy()"
+    @test repr(policy) == "ActualActualPolicy($(repr(Date(2020, 2, 29))))"
+
+    # The same years as Actual/Actual ICMA on an annual schedule of anniversaries.
+    rng = StableRNG(7)
+    for issue in (Date(2019, 8, 31), Date(2020, 2, 29), Date(2021, 1, 1))
+        icma = ActualActualICMA(1, [issue + Year(k) for k in 0:12])
+        pairs = [(a, a + Day(rand(rng, 0:1000))) for a in issue .+ Day.(rand(rng, 0:3000, 500))]
+        @test all(((a, b),) -> yearfrac(a, b, ActualActualPolicy(issue)) ≈ yearfrac(a, b, icma), pairs)
+    end
+end
+
+@testset "Study day counts" begin
+    issue, stop = Date(2023, 7, 1), Date(2024, 12, 31)
+    rows(daycount) = exposure(Study(Anniversary(Year(1)), EventIntensity(); daycount), issue, stop)
+    @test getproperty.(rows(ActualActualPolicy()), :exposure) == [1, 184/365]
+    @test getproperty.(rows(Actual365Fixed()), :exposure) ≈ [366/365, 184/365]
+    @test getproperty.(rows(Actual36525()), :exposure) ≈ [366/365.25, 184/365.25]
+    @test getproperty.(rows(FixedYears(0.5)), :exposure) == [0.5, 0.5]
+    @test_throws MethodError Study(Anniversary(Year(1)), EventIntensity(); daycount=(a, b) -> 0.5)
 end
 
 @testset "Census to A/E" begin
@@ -77,7 +99,7 @@ end
     @test central[2].expected ≈ 1.2/366
     @test central[2].actual == 1
     @test all(r -> r.expected == 1, exposure_table(b, policies; options..., expected=1.0))
-    flat = exposure_table(Study(schedule, AnnualProbability(); fraction=(a,b) -> 0.5), policies; options..., expected=0)
+    flat = exposure_table(Study(schedule, AnnualProbability(); daycount=FixedYears(0.5)), policies; options..., expected=0)
     @test all(r -> r.exposure == 0.5, flat)
     @test ismissing(only(experience_summary(flat)).ae)
     @test isempty(experience_summary(exposure_table(Study(schedule, AnnualProbability(); study_start=Date(2025)), policies; options...)))

@@ -62,7 +62,7 @@ census = simulate_census(Xoshiro(2026), 40_000)
 # Attained age at the middle of an exposure row, in policy years from issue.
 function midpoint_age(r)
     middle = r.from + Day(Dates.value(r.until - r.from) ÷ 2)
-    return r.issue_age + exposure_fraction(r.issue_date, middle; issue=r.issue_date)
+    return r.issue_age + yearfrac(r.issue_date, middle, ActualActualPolicy(r.issue_date))
 end
 with_age(rows) = [merge(r, (age=midpoint_age(r),)) for r in rows]
 

@@ -50,7 +50,7 @@ Version 3 requires Julia 1.10 or later. See the [migration guide](docs/src/migra
 | Fit a custom model | `study_loglikelihood(r -> q[r.group], rows)` |
 | Split on anniversaries and January 1 | `Split(basis, Calendar(Year(1)))` |
 | Pool batches | `experience_totals(batch1) + experience_totals(batch2)` |
-| Measure January through March | `exposure_fraction(Date(2025), Date(2025, 4, 1))` |
+| Count exposure in 365-day years | `Study(basis, model; daycount=Actual365Fixed())` |
 | Analyze withdrawals | `transaction_summary(at_risk_rows, withdrawals)` |
 
 See [exposure conventions](docs/src/intervals.md) and [statistical assumptions](docs/src/statistics.md) for details. The [simulation test](test/experience_machine.jl) compares observed and expected events over a leap cycle. The optional [Turing example](examples/turing/study.jl) has its own environment.

@@ -51,10 +51,10 @@ end
     issue, stop = Date(2023, 7, 1), Date(2024, 6, 30)
     s = Calendar(Year(1))
     policy = exposure(Study(s, EventIntensity()), issue, stop)
-    calendar = exposure(Study(s, EventIntensity(); fraction=exposure_fraction), issue, stop)
+    calendar = exposure(Study(s, EventIntensity(); daycount=ActualActualISDA()), issue, stop)
     @test getproperty.(policy, :exposure) ≈ [184/366, 182/366]
     @test getproperty.(calendar, :exposure) ≈ [184/365, 182/366]
-    @test exposure_fraction(issue, issue) == 0
+    @test yearfrac(issue, issue, ActualActualPolicy(issue)) == 0
     @test experience_totals(policy).exposure ≈ 1
 end
 

@@ -69,7 +69,7 @@ Policy 1 was issued before the study, so its first row starts on the study start
 | `model` | `AnnualProbability()` or `EventIntensity()`. See [Choose what you observe](#Choose-what-you-observe). | Required |
 | `study_start`, `study_end` | First and last observed day. Both days are included. | No limit |
 | `left_partials`, `right_partials` | Keep intervals that the study start or end cuts short | `true` |
-| `fraction` | How to convert an interval to years | Actual days in each policy year |
+| `daycount` | How to count the days in a row as years. See [Count days as years](intervals.md#Count-days-as-years). | `ActualActualPolicy()`: actual days in each policy year |
 
 A policy issued before `study_start` enters the study on that date. Its `policy_year` still counts from issue. Time before the study start is not exposure, because only policies that survived to that date are in the data. Policies that are still in force need a finite `study_end`.
 

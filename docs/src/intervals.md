@@ -113,9 +113,37 @@ table_rows = exposure_table(Study(annual, AnnualProbability()), census;
 only(table_rows)
 ```
 
-## What survives a split?
+## Count days as years
 
-The default counts actual days in each policy year, independent of the schedule. To count days in each calendar year, pass `fraction=exposure_fraction` to `Study`. For a fixed denominator, use `fraction=(a, b) -> Dates.value(b - a) / 365.25`.
+The exposure of a row is `yearfrac(from, until, daycount)`, where `daycount` is the day count convention of the `Study`. The default, `ActualActualPolicy()`, divides the days in a row by the days in the policy year that contains them, whatever the schedule. Pass another convention with the `daycount` keyword of `Study`. The conventions come from [DayCounts.jl](https://juliafinance.github.io/DayCounts.jl/dev/), and ExperienceAnalysis exports them.
+
+| Convention | Length of a year |
+|---|---|
+| `ActualActualPolicy()` | Days in the policy year, 365 or 366 (the default) |
+| `ActualActualISDA()` | Days in the calendar year, 365 or 366 |
+| `Actual365Fixed()` | 365 days |
+| `Actual360()` | 360 days |
+| `Thirty360()`, `ThirtyE360()` | 360 days, counting every month as 30 days |
+
+The policy below was issued on July 1, 2023. Its first policy year contains February 29, 2024.
+
+```@example intervals
+first_year = (Date(2023, 7, 1), Date(2024, 7, 1))
+@assert yearfrac(first_year..., ActualActualPolicy(Date(2023, 7, 1))) == 1 # hide
+(policy=yearfrac(first_year..., ActualActualPolicy(Date(2023, 7, 1))),
+ calendar=yearfrac(first_year..., ActualActualISDA()),
+ fixed=yearfrac(first_year..., Actual365Fixed()))
+```
+
+For a convention that DayCounts.jl does not have, define a subtype of `DayCount` and a `yearfrac` method for it. This one uses a 365.25-day year:
+
+```@example intervals
+struct Actual36525 <: DayCount end
+ExperienceAnalysis.yearfrac(from::Date, until::Date, ::Actual36525) = Dates.value(until - from) / 365.25
+only(exposure(Study(annual, EventIntensity(); daycount=Actual36525()), Date(2023, 7, 1), Date(2024, 6, 30))).exposure
+```
+
+## What survives a split?
 
 For unchanged time at risk, an additive year fraction and a constant intensity, splitting preserves total exposure, expected events and the likelihood. Excluding partial intervals can change which days enter the study. Always compare the windows first.
 

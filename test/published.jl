@@ -40,11 +40,12 @@
 
     # Life E dies on 12/27/2013, in its age-69 year. Its years before that
     # match the paper. The paper exposes the death to the next birthday,
-    # 10/30/2014, past the study end (sections 4.3 and 17.6.4), so the
-    # exposure of the death year is not compared here.
+    # 10/30/2014, past the study end (sections 4.3 and 17.6.4), for 365 days.
+    # This package stops at the study end, for 63 days. The statistical
+    # assumptions page explains the difference.
     e = of("E")
-    @test days(e[1:4]) == [302, 365, 366, 365]
-    @test exposures(e[1:4]) == [0.827, 1, 1, 1]
+    @test days(e) == [302, 365, 366, 365, 63]
+    @test exposures(e) == [0.827, 1, 1, 1, 0.173]
     @test getproperty.(e, :actual) == [0, 0, 0, 0, 1]
 end
 

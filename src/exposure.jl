@@ -166,7 +166,14 @@ _for_policy(::ActualActualPolicy{Nothing}, issue) = ActualActualPolicy(issue)
 
 abstract type ObservationModel end
 
-"""Observe a binary outcome over an interval with a constant force implied by an annual probability."""
+"""
+    AnnualProbability()
+
+Observe a binary outcome over an interval with a constant force implied by
+an annual probability. A target event's exposure runs to the end of its row
+and stops at the study end. SOA and ILEC studies instead continue a death to
+the next anniversary; the statistical assumptions page compares the two.
+"""
 struct AnnualProbability <: ObservationModel end
 
 """Observe an event count and time at risk through the event day, using an annual intensity."""

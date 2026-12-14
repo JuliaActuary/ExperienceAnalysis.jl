@@ -13,17 +13,18 @@ using Distributions, StableRNGs
     end
 
     # Match the simulation's fixed daily probability even in leap years.
-    fraction(r) = (Dates.value(r.to - r.from) + 1) / 365.25
+    fraction(a, b) = Dates.value(b - a) / 365.25
     anniversary = ExperienceAnalysis.Anniversary(Year(1))
-    for basis in (ExperienceAnalysis.AnniversaryCalendar(Year(1), Year(1)),
+    for basis in (refine(anniversary, Calendar(Year(1))),
                   ExperienceAnalysis.Calendar(Year(1)), anniversary)
         # Bound peak memory while exercising the public study path.
         events = zeros(Int, 2)
         expected = zeros(2)
         for batch in Iterators.partition(census, 25_000)
-            rows = exposure_table(basis, batch; expected=annual, study_end=cutoff, fraction=fraction)
+            study = Study(basis, AnnualProbability(); study_end=cutoff, fraction)
+            rows = exposure_table(study, batch; expected=annual)
             for row in rows
-                cut = basis === anniversary && row.issue_date + Year(row.policy_timestep) - Day(1) > cutoff
+                cut = basis === anniversary && row.issue_date + Year(row.policy_year) - Day(1) > cutoff
                 events[1 + cut] += row.actual
                 expected[1 + cut] += row.expected
             end
@@ -44,25 +45,25 @@ end
     cutoff = Date(2024, 7, 1) # 183 days of 366
     # One fully observed year followed by a half year. Include an early
     # lapse and a death in year two, as well as an open policy.
-    for (mode, deaths, rate) in ((:probability, 19, 0.19), (:intensity, 20, 0.20))
+    for (mode, deaths, rate) in ((AnnualProbability(), 19, 0.19), (EventIntensity(), 20, 0.20))
         census = map(1:100) do i
             stop = i <= deaths ? Date(2023, 12, 31) :
                    i == 21 ? Date(2024, 2, 1) : i == 22 ? cutoff : missing
             (issue_date=Date(2023), end_date=stop, event=i <= deaths || i == 22)
         end
-        rows = exposure_table(basis, census; expected=rate, rate_basis=mode,
-                              study_end=cutoff, right_partials=false)
+        study = Study(basis, mode; study_end=cutoff, right_partials=false)
+        rows = exposure_table(study, census; expected=rate)
         @test length(rows) == 100
-        @test all(r -> r.policy_timestep == 1, rows)
+        @test all(r -> r.policy_year == 1, rows)
         @test only(experience_summary(rows)).ae ≈ 1
     end
 
     # 1 - sqrt(1 - 0.19) = 0.10 in the half year, for deaths and survivors alike.
     census = [(issue_date=Date(2024), end_date=i <= 10 ? Date(2024, 3, 1) : missing,
                event=i <= 10) for i in 1:100]
-    rows = exposure_table(basis, census; study_end=cutoff, expected=0.19)
-    @test all(r -> r.to == cutoff && r.exposure == 0.5 && r.expected ≈ 0.10, rows)
+    study = Study(basis, AnnualProbability(); study_end=cutoff)
+    rows = exposure_table(study, census; expected=0.19)
+    @test all(r -> r.until == cutoff + Day(1) && r.exposure == 0.5 && r.expected ≈ 0.10, rows)
     @test only(experience_summary(rows)).ae ≈ 1
-    @test only(exposure(basis, Date(2024), Date(2024, 3, 1), true; study_end=cutoff)).to ==
-          Date(2024, 12, 31)
+    @test only(exposure(study, Date(2024), Date(2024, 3, 1); event=true)).until == cutoff + Day(1)
 end

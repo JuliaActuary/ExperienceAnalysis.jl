@@ -18,9 +18,8 @@ end
     transaction_summary(rows, transactions; id=:policy_id, date=:date,
                         amount=:amount, by=(), unmatched=:error)
 
-Match each transaction to an inclusive exposure interval for its policy.
-Use actual time at risk (`event=nothing` or `rate_basis=:intensity`) to avoid
-crediting time after termination. Intervals must be disjoint within each ID.
+Match each transaction to a half-open exposure interval for its policy.
+Use `EventIntensity()` for actual time at risk. Intervals must be disjoint within each ID.
 An unmatched transaction raises an error unless `unmatched=:ignore`.
 
 Report signed totals, frequency per exposure year, utilization (share of
@@ -35,14 +34,17 @@ function transaction_summary(rows, transactions; id::Symbol=:policy_id, date::Sy
     for (i, row) in enumerate(records)
         key = _column(row, id)
         ismissing(key) && throw(ArgumentError("missing policy ID"))
-        row.from isa Date && row.to isa Date && row.from <= row.to ||
+        if hasproperty(row, :model) && !(row.model isa EventIntensity)
+            throw(ArgumentError("transaction studies need EventIntensity() exposure"))
+        end
+        row.from isa Date && row.until isa Date && row.from < row.until ||
             throw(ArgumentError("invalid interval for $key"))
         push!(get!(Vector{Int}, index, key), i)
     end
     for indices in values(index)
         sort!(indices; by=i -> records[i].from)
         for j in 2:length(indices)
-            records[indices[j-1]].to < records[indices[j]].from ||
+            records[indices[j-1]].until <= records[indices[j]].from ||
                 throw(ArgumentError("overlapping exposure intervals for the same policy"))
         end
     end
@@ -55,7 +57,7 @@ function transaction_summary(rows, transactions; id::Symbol=:policy_id, date::Sy
         indices = get(index, key, nothing)
         j = isnothing(indices) ? 0 : searchsortedlast(indices, day;
             by=x -> x isa Date ? x : records[x].from)
-        if j == 0 || records[indices[j]].to < day
+        if j == 0 || records[indices[j]].until <= day
             unmatched === :ignore && continue
             throw(ArgumentError("no exposure for policy $key on $day"))
         end
@@ -74,6 +76,7 @@ function transaction_summary(rows, transactions; id::Symbol=:policy_id, date::Sy
         t.count += counts[i]
         t.amount += amounts[i]
         t.exposure += years
+        return t
     end
     group = _groupby(by)
     return _aggregate(update!, _transaction_result, _Transactions, enumerate(records), pair -> group(last(pair)))

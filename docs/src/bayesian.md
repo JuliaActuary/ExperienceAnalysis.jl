@@ -1,6 +1,6 @@
 # Bayesian studies
 
-Use the same census and study window for point estimates and a likelihood. Each row from [`exposure_table`](@ref) records its `rate_basis`. Choose that basis before fitting the model, because the target event receives different exposure under the two conventions. Both methods below use unweighted events. A face amount is not an event count.
+Use the same census and study window for point estimates and a likelihood. Each row from [`exposure_table`](@ref) records its observation `model`. Choose that model before fitting the model, because the target event receives different exposure under the two conventions. Both methods below use unweighted events. A face amount is not an event count.
 
 ## Estimate an annual intensity
 
@@ -10,8 +10,8 @@ Four of 100 lives die halfway through a leap year. The remaining 96 contribute a
 using Dates, ExperienceAnalysis
 census = [(issue_date=Date(2024), end_date=i <= 4 ? Date(2024, 7, 1) : Date(2024, 12, 31),
            event=i <= 4, group=i % 4 == 0 ? 2 : 1) for i in 1:100]
-basis = ExperienceAnalysis.Anniversary(Year(1))
-at_risk = exposure_table(basis, census; rate_basis=:intensity, expected=0.04)
+basis = Anniversary(Year(1))
+at_risk = exposure_table(Study(basis, EventIntensity()), census; expected=0.04)
 post = only(gamma_posterior(at_risk; shape=2, rate=50))
 @assert post.events == 4 && post.offset == 98
 @assert post.mean ≈ 6/148
@@ -19,6 +19,15 @@ post
 ```
 
 The [Gamma–Poisson update](https://cran.rstudio.com/web/packages/glmbayes/vignettes/Chapter-02-S04.html) adds events to the prior shape and time at risk to the prior rate. The same parameter-dependent likelihood arises under a constant event intensity with independent censoring, using the recorded inclusive exposure as time at risk. This is a continuous-time approximation when dates are rounded to days. The bounds are equal-tailed posterior credible limits. For posterior draws in Distributions.jl, use `Gamma(post.shape, inv(post.rate))` because its second argument is scale.
+
+For a common intensity, event count and total time at risk are sufficient. Reduce disjoint batches once before sampling. Apply the prior once to the combined data. Keep the rows for varying rates or interval probabilities.
+
+```@example posterior
+totals = experience_totals(at_risk[1:50]) + experience_totals(at_risk[51:100])
+@assert only(gamma_posterior(totals; shape=2, rate=50)) == post
+@assert study_loglikelihood(0.04, totals) ≈ study_loglikelihood(0.04, at_risk)
+only(experience_summary(totals))
+```
 
 ## Estimate an A/E multiplier
 
@@ -38,8 +47,8 @@ The baseline is treated as fixed. An event under a zero baseline is impossible f
 For a binary interval outcome, an annual probability `q` implies survival `(1-q)^t` over `t` exposure years. Deaths and survivors share the study cutoff. This likelihood uses the event indicator within the window. Use intensity rows if you want to model event timing. For informative competing exits, model their dependence explicitly.
 
 ```@example posterior
-binary = exposure_table(basis, census; rate_basis=:probability, study_end=Date(2024, 9, 30))
-@assert all(r -> r.to == Date(2024, 9, 30), binary)
+binary = exposure_table(Study(basis, AnnualProbability(); study_end=Date(2024, 9, 30)), census)
+@assert all(r -> r.until == Date(2024, 10, 1), binary)
 p = 1 - (1 - 0.04)^(274 / 366)
 @assert study_loglikelihood(0.04, binary) ≈ 4 * log(p) + 96 * log1p(-p)
 study_loglikelihood(r -> r.group == 1 ? 0.04 : 0.03, binary)

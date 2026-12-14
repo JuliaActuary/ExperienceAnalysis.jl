@@ -1,101 +1,28 @@
-using ExperienceAnalysis
-using Dates
-using Test
+# Compare the new engine against the historical, hand-checked fixtures.
+# Convert exclusive endpoints for comparison only. The period label in the
+# old cases referred to the first (anniversary) schedule, or nothing.
+_fixture_period(s::Calendar) = nothing
+_fixture_period(s::Anniversary) = s.period
+_fixture_period(s::ExperienceAnalysis.Refinement) = _fixture_period(s.a)
 
-@testset "`validate` throws errors on malformed data" begin
-    # from > to
-    @test_throws DomainError ExperienceAnalysis.validate(
-        Date(2016, 7, 4),
-        Date(2016, 7, 3),
-        Date(2016, 6, 1),
-        Date(2016, 8, 3),
-    )
-    # study_start > study_end
-    @test_throws DomainError ExperienceAnalysis.validate(
-        Date(2016, 7, 4),
-        Date(2016, 7, 31),
-        Date(2016, 8, 5),
-        Date(2016, 8, 3),
-    )
+function fixture_intervals(schedule, issue, last_day, event=false; kwargs...)
+    study = Study(schedule, AnnualProbability(); kwargs...)
+    period = _fixture_period(schedule)
+    return [(from=r.from, to=r.until - Day(1),
+             policy_timestep=isnothing(period) ? nothing : policy_step(period, issue, r.from))
+            for r in exposure(study, issue, last_day; event)]
 end
 
-# TODO: add tests for nothing cases
-@testset "`validate` determines if policy overlaps with study period" begin
-    @testset "no overlap" begin
-        # study starts after policy ends
-        @test !ExperienceAnalysis.validate(
-            Date(2016, 7, 4),
-            Date(2016, 7, 31),
-            Date(2016, 8, 1),
-            Date(2016, 8, 3),
-        )
-
-        # study ends before policy starts
-        @test !ExperienceAnalysis.validate(
-            Date(2016, 7, 4),
-            Date(2016, 7, 31),
-            Date(2016, 6, 1),
-            Date(2016, 6, 3),
-        )
-
-        # study_start is nothing and there is no overlap
-        @test_throws MethodError ExperienceAnalysis.validate(
-            Date(2016, 7, 4),
-            Date(2016, 7, 31),
-            nothing,
-            Date(2016, 6, 3),
-        )
-
-        # study_start and `to` are both nothing, there is overlap
-        @test_throws MethodError ExperienceAnalysis.validate(
-            Date(2016, 7, 4),
-            nothing,
-            nothing,
-            Date(2016, 7, 4),
-        )
-
-        # study_start and `to` are both nothing, there is no overlap
-        @test_throws MethodError ExperienceAnalysis.validate(
-            Date(2016, 7, 4),
-            nothing,
-            nothing,
-            Date(2016, 7, 3),
-        )
-    end
-
-    @testset "overlap" begin
-        # study_start is nothing and there is overlap
-        @test_throws MethodError ExperienceAnalysis.validate(
-            Date(2016, 7, 4),
-            Date(2016, 7, 31),
-            nothing,
-            Date(2016, 8, 3),
-        )
-
-        # study_start is not nothing and there is overlap
-        @test ExperienceAnalysis.validate(
-            Date(2016, 7, 4),
-            Date(2016, 7, 31),
-            Date(2016, 6, 1),
-            Date(2016, 8, 3),
-        )
-        @test ExperienceAnalysis.validate(
-            Date(2016, 7, 4),
-            Date(2016, 7, 31),
-            Date(2016, 7, 17),
-            Date(2016, 7, 17),
-        )
-        @test ExperienceAnalysis.validate(
-            Date(2016, 7, 4),
-            Date(2016, 7, 31),
-            Date(2016, 7, 6),
-            Date(2016, 8, 3),
-        )
-        @test ExperienceAnalysis.validate(
-            Date(2016, 7, 4),
-            Date(2016, 7, 31),
-            Date(2016, 6, 1),
-            Date(2016, 7, 5),
-        )
-    end
+@testset "Study input dates" begin
+    schedule = Anniversary(Year(1))
+    @test_throws DomainError Study(schedule, EventIntensity(); study_start=Date(2025), study_end=Date(2024))
+    study = Study(schedule, EventIntensity(); study_start=Date(2024), study_end=Date(2024, 12, 31))
+    @test_throws DomainError exposure(study, Date(2025), Date(2024))
+    @test isempty(exposure(study, Date(2022), Date(2023)))
+    @test isempty(exposure(study, Date(2025), missing))
+    @test only(exposure(study, Date(2024, 12, 31), missing)).exposure == 1/365
+    @test only(exposure(study, Date(2024), Date(2024); event=true)).actual == 1
+    @test_throws ArgumentError exposure(study, Date(2024), missing; event=true)
+    @test_throws ArgumentError exposure(Study(schedule, AnnualProbability()), Date(2024), missing)
+    @test_throws MethodError exposure(study, Date(2024), Date(2025), true)
 end

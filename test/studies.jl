@@ -1,10 +1,10 @@
-using DataFramesMeta
+using DataFrames
 
 @testset "Year fractions" begin
-    @test exposure_fraction(Date(2024), Date(2024, 12, 31)) == 1
-    @test exposure_fraction(Date(2023, 12, 31), Date(2024, 1, 1)) ≈ 1/365 + 1/366
-    @test exposure_fraction(Date(2023), Date(2025, 12, 31)) == 3
-    @test exposure_fraction(Date(2023, 2, 28), Date(2024, 2, 28); issue=Date(2020, 2, 29)) == 1
+    @test exposure_fraction(Date(2024), Date(2025)) == 1
+    @test exposure_fraction(Date(2023, 12, 31), Date(2024, 1, 2)) ≈ 1/365 + 1/366
+    @test exposure_fraction(Date(2023), Date(2026)) == 3
+    @test exposure_fraction(Date(2023, 2, 28), Date(2024, 2, 29); issue=Date(2020, 2, 29)) == 1
     @test_throws DomainError exposure_fraction(Date(2022), Date(2021))
     @test_throws DomainError exposure_fraction(Date(2022), Date(2023); issue=Date(2024))
 end
@@ -15,7 +15,8 @@ end
                        status=[:death, :lapse, :active], q=[0.1, 0.2, 0.3],
                        sex=[:F, :M, :F], face=[10, 20, 30])
     b = ExperienceAnalysis.Anniversary(Year(1))
-    rows = exposure_table(b, census; study_end=Date(2023, 12, 31),
+    study = Study(b, AnnualProbability(); study_end=Date(2023, 12, 31))
+    rows = exposure_table(study, census;
                           expected=:q, event=r -> r.status === :death)
     @test DataFrame(rows).actual == [1, 0, 0]
     @test all(r -> r.exposure == 1, rows)
@@ -32,15 +33,15 @@ end
     @test weighted.exposure == 60
     @test weighted.expected ≈ 14
     @test weighted.ae ≈ 10 / 14
-    grouped = experience_summary(rows; by=(:sex, :policy_timestep), weight=r -> r.face)
+    grouped = experience_summary(rows; by=(:sex, :policy_year), weight=r -> r.face)
     @test [r.sex for r in grouped] == [:F, :M]
     @test sum(r -> r.actual, grouped) == weighted.actual
     @test sum(r -> r.expected, grouped) ≈ weighted.expected
     @test first(grouped).ae ≈ 1
     @test only(experience_summary(rows; by=r -> (year=year(r.from),))).year == 2023
     @test ismissing(only(experience_summary(rows; weight=0)).rate)
-    @test_throws ArgumentError exposure_table(b, census; event=nothing)
-    @test_throws ArgumentError exposure_table(b, census; event=r -> true, study_end=Date(2024))
+    @test_throws ArgumentError exposure_table(Study(b, AnnualProbability()), census; event=nothing)
+    @test_throws ArgumentError exposure_table(study, census; event=r -> true)
     @test_throws ArgumentError experience_summary(rows; by=:exposure)
     @test_throws ArgumentError experience_summary(rows; weight=-1)
     @test_throws ArgumentError experience_summary(rows; weight=:face, confidence=0.95)
@@ -48,32 +49,33 @@ end
 end
 
 @testset "Target event, censoring, custom columns and assumptions" begin
-    b = ExperienceAnalysis.AnniversaryCalendar(Year(1), Year(1))
+    schedule = refine(Anniversary(Year(1)), Calendar(Year(1)))
+    b = Study(schedule, AnnualProbability())
     policies = [(start=Date(2023, 7, 1), stop=Date(2024, 1, 1), event=true)]
     options = (issue=:start, termination=:stop)
-    rows = exposure_table(b, policies; options..., expected=r -> 0.1 * r.policy_timestep)
+    rows = exposure_table(b, policies; options..., expected=r -> 0.1 * r.policy_year)
     @test length(rows) == 2
     @test rows[1].actual == 0 && rows[2].actual == 1
     @test sum(r -> r.exposure, rows) ≈ 1
     @test prod(1 - r.expected for r in rows) ≈ 0.9
-    censored = exposure_table(b, policies; options..., study_end=Date(2023, 12, 31))
+    censored = exposure_table(Study(schedule, AnnualProbability(); study_end=Date(2023, 12, 31)), policies; options...)
     @test only(censored).actual == 0
     @test ismissing(only(experience_summary(censored)).ae)
     @test ismissing(only(experience_summary(censored)).expected)
-    central = exposure_table(b, policies; options..., rate_basis=:intensity, expected=1.2)
+    central = exposure_table(Study(schedule, EventIntensity()), policies; options..., expected=1.2)
     @test central[2].exposure ≈ 1/366
     @test central[2].expected ≈ 1.2/366
     @test central[2].actual == 1
     @test all(r -> r.expected == 1, exposure_table(b, policies; options..., expected=1.0))
-    flat = exposure_table(b, policies; options..., expected=0, fraction=r -> 0.5)
+    flat = exposure_table(Study(schedule, AnnualProbability(); fraction=(a,b) -> 0.5), policies; options..., expected=0)
     @test all(r -> r.exposure == 0.5, flat)
     @test ismissing(only(experience_summary(flat)).ae)
-    @test isempty(experience_summary(exposure_table(b, policies; options..., study_start=Date(2025))))
+    @test isempty(experience_summary(exposure_table(Study(schedule, AnnualProbability(); study_start=Date(2025)), policies; options...)))
     @test exposure_table(b, policies[1:0]; options...) isa Vector{<:NamedTuple}
-    @test exposure_table(b, policies; options..., study_start=Date(2025)) isa Vector{<:NamedTuple}
+    @test exposure_table(Study(schedule, AnnualProbability(); study_start=Date(2025)), policies; options...) isa Vector{<:NamedTuple}
     @test_throws DomainError exposure_table(b, policies; options..., expected=1.1)
     @test_throws ArgumentError exposure_table(b, policies; options..., expected=NaN)
-    @test_throws ArgumentError exposure_table(b, policies; options..., rate_basis=:other)
+    @test_throws MethodError Study(schedule, :other)
     @test_throws TypeError exposure_table(b, policies; options..., event=r -> missing)
     @test_throws ArgumentError exposure_table(b, rows; options...)
 end
@@ -105,10 +107,10 @@ end
 end
 
 @testset "Transaction matching" begin
-    firstyear = (policy_id=1, from=Date(2023), to=Date(2023, 12, 31), exposure=1.0)
-    secondyear = (policy_id=1, from=Date(2024), to=Date(2024, 12, 31), exposure=1.0)
+    firstyear = (policy_id=1, from=Date(2023), until=Date(2024), exposure=1.0)
+    secondyear = (policy_id=1, from=Date(2024), until=Date(2025), exposure=1.0)
     rows = [secondyear, firstyear, merge(firstyear, (policy_id=2,))]
-    tx = (policy_id=[1, 1, 1], date=[firstyear.to, secondyear.from, secondyear.from],
+    tx = (policy_id=[1, 1, 1], date=[firstyear.until - Day(1), secondyear.from, secondyear.from],
           amount=[10, 30, -5])
     groups = transaction_summary(rows, tx; by=:policy_id)
     @test groups[1].amount == 35
@@ -122,5 +124,5 @@ end
     @test_throws ArgumentError transaction_summary([firstyear], tx)
     @test only(transaction_summary([firstyear], tx; unmatched=:ignore)).amount == 10
     @test only(transaction_summary(rows, NamedTuple[])).transactions == 0
-    @test_throws ArgumentError transaction_summary(rows, [(policy_id=1, date=firstyear.to, amount=Inf)])
+    @test_throws ArgumentError transaction_summary(rows, [(policy_id=1, date=firstyear.until - Day(1), amount=Inf)])
 end

@@ -3,6 +3,9 @@ include("study.jl")
 
 @testset "Turing likelihood and AD" begin
     intensity = common_intensity(at_risk)
+    pooled = common_intensity(experience_totals(at_risk))
+    @test Turing.loglikelihood(pooled, (m=0.04,)) ≈ Turing.loglikelihood(intensity, (m=0.04,))
+    @test ForwardDiff.derivative(m -> Turing.loglikelihood(pooled, (m=m,)), 0.04) ≈ 4 / 0.04 - 98
     ll(m) = Turing.loglikelihood(intensity, (m=m,))
     @test ll(0.04) ≈ 4 * log(0.04) - 98 * 0.04
     @test ForwardDiff.derivative(ll, 0.04) ≈ 4 / 0.04 - 98

@@ -19,9 +19,9 @@ census = [
      status=:active, face=200_000, q=0.02),
 ]
 
-basis = ExperienceAnalysis.Anniversary(Year(1))
-rows = exposure_table(basis, census; event=r -> r.status == :death,
-                      expected=:q, study_end=Date(2025, 12, 31))
+basis = Anniversary(Year(1))
+study = Study(basis, AnnualProbability(); study_end=Date(2025, 12, 31))
+rows = exposure_table(study, census; event=r -> r.status == :death, expected=:q)
 
 counts = only(experience_summary(rows))
 amounts = only(experience_summary(rows; weight=:face))
@@ -29,15 +29,19 @@ amounts = only(experience_summary(rows; weight=:face))
 @assert amounts.actual == 100_000 && amounts.expected ≈ 5_000
 ```
 
-The target death receives the full policy year. To use time through the death date, choose `rate_basis=:intensity` and supply an annual intensity. For dates alone, the existing `exposure(basis, issue, termination, continued_exposure)` call still returns the same three fields.
+The target death receives the full policy year here. For time through the death date, use `EventIntensity()` and supply an annual intensity. Both models stop at study end. For a single policy, use `exposure(study, issue, end_date; event=true)`.
+
+Version 3 requires Julia 1.10 or later. See the [migration guide](docs/src/migration.md) for the new study argument and exclusive interval endpoints.
 
 | Task | Call |
 |---|---|
-| Group by policy year | `experience_summary(rows; by=:policy_timestep)` |
+| Group by policy year | `experience_summary(rows; by=:policy_year)` |
 | Add Poisson intervals and credibility | `experience_summary(rows; confidence=0.95, credibility=LimitedFluctuation())` |
 | Estimate a Bayesian intensity | `gamma_posterior(intensity_rows; shape=2, rate=50)` |
 | Fit a custom model | `study_loglikelihood(r -> q[r.group], rows)` |
-| Convert inclusive dates to years | `exposure_fraction(Date(2025), Date(2025, 3, 31))` |
+| Split on anniversaries and January 1 | `refine(basis, Calendar(Year(1)))` |
+| Pool batches | `experience_totals(batch1) + experience_totals(batch2)` |
+| Measure January through March | `exposure_fraction(Date(2025), Date(2025, 4, 1))` |
 | Analyze withdrawals | `transaction_summary(at_risk_rows, withdrawals)` |
 
 See the [study guide](docs/src/index.md), [exposure conventions](docs/src/intervals.md) and [statistical assumptions](docs/src/statistics.md). The [simulation test](test/experience_machine.jl) compares observed and expected events over a leap cycle.

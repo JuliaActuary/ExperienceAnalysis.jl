@@ -7,7 +7,7 @@ end
 _groupby(f) = f
 
 # One accumulator per group, in first-seen order, including for unsorted inputs.
-function _aggregate(update!, finish, init, rows, by)
+function _aggregate(update, finish, init, rows, by)
     group = _groupby(by)
     positions = Dict{NamedTuple,Int}()
     keys = NamedTuple[]
@@ -19,7 +19,7 @@ function _aggregate(update!, finish, init, rows, by)
             push!(totals, init())
             length(keys)
         end
-        update!(totals[i], row)
+        totals[i] = update(totals[i], row)
     end
     isempty(keys) && return NamedTuple[]
     return map(keys, totals) do key, total
@@ -30,53 +30,97 @@ function _aggregate(update!, finish, init, rows, by)
     end
 end
 
-mutable struct _Experience
-    count::Int
+# Preserve the information needed to combine batches before computing
+# ratios, credibility or a posterior. A zero baseline with an observed event
+# remains impossible even if the other rows have positive expectations.
+struct ExperienceTotals
+    rows::Int
+    events::Int
     exposure::Float64
     actual::Float64
-    expected::Float64
-    has_expected::Union{Nothing,Bool}
+    expected::Union{Nothing,Float64}
+    model::Union{Nothing,AnnualProbability,EventIntensity}
+    weighted::Bool
+    impossible::Bool
 end
-_Experience() = _Experience(0, 0.0, 0.0, 0.0, nothing)
 
-function _accumulate!(t::_Experience, row, weight)
+Base.zero(::Type{ExperienceTotals}) = ExperienceTotals(0, 0, 0.0, 0.0, nothing, nothing, false, false)
+Base.zero(::ExperienceTotals) = zero(ExperienceTotals)
+
+function Base.:+(a::ExperienceTotals, b::ExperienceTotals)
+    a.rows == 0 && return b
+    b.rows == 0 && return a
+    a.model === b.model || throw(ArgumentError("cannot pool different observation models"))
+    a.weighted == b.weighted || throw(ArgumentError("cannot pool counts with amounts"))
+    isnothing(a.expected) == isnothing(b.expected) ||
+        throw(ArgumentError("expected must be supplied on every row or none"))
+    expected = isnothing(a.expected) ? nothing : a.expected + b.expected
+    return ExperienceTotals(a.rows + b.rows, a.events + b.events, a.exposure + b.exposure,
+                            a.actual + b.actual, expected, a.model, a.weighted,
+                            a.impossible || b.impossible)
+end
+
+function _contribution(row, weight)
     w = isnothing(weight) ? 1.0 : _nonnegative(_lookup(row, weight), "weight")
     actual = _column(row, :actual)
     actual isa Integer && actual >= 0 || throw(ArgumentError("actual must be a nonnegative count"))
-    exposed = _nonnegative(_column(row, :exposure), "exposure")
-    exposed > 0 || throw(DomainError(exposed, "exposure must be positive"))
-    has_expected = :expected in propertynames(row)
-    !isnothing(t.has_expected) && t.has_expected != has_expected &&
-        throw(ArgumentError("expected must be supplied on every row or none"))
-    t.count += actual
-    t.exposure += w * exposed
-    t.actual += w * actual
-    t.has_expected = has_expected
-    if has_expected
-        t.expected += w * _nonnegative(row.expected, "expected")
+    years = _nonnegative(_column(row, :exposure), "exposure")
+    years > 0 || throw(DomainError(years, "exposure must be positive"))
+    expected = hasproperty(row, :expected) ? w * _nonnegative(row.expected, "expected") : nothing
+    model = hasproperty(row, :model) ? row.model : nothing
+    model isa AnnualProbability && actual > 1 && throw(ArgumentError("expected a binary outcome"))
+    return ExperienceTotals(1, actual, w * years, w * actual, expected, model,
+                            !isnothing(weight), actual > 0 && expected == 0)
+end
+
+"""
+    experience_totals(rows; weight=nothing)
+
+Reduce a batch to additive totals. Use `+` to pool disjoint batches of the
+same study in the same units, then call `experience_summary` or, for
+unweighted intensity data, `gamma_posterior`. An empty batch is the identity.
+"""
+function experience_totals(rows; weight=nothing)
+    total = zero(ExperienceTotals)
+    for row in Tables.namedtupleiterator(rows)
+        total += _contribution(row, weight)
     end
-    return nothing
+    return total
+end
+
+function _grouped_totals(finish, t::ExperienceTotals, by, weight=nothing)
+    by === () && isnothing(weight) || throw(ArgumentError("group and weight before pooling"))
+    return t.rows == 0 ? NamedTuple[] : [finish(t)]
+end
+
+function _grouped_totals(finish, rows, by, weight=nothing)
+    by === () && return _grouped_totals(finish, experience_totals(rows; weight), ())
+    return _aggregate((t, r) -> t + _contribution(r, weight), finish,
+                      () -> zero(ExperienceTotals), Tables.namedtupleiterator(rows), by)
 end
 
 function _summary(t, confidence, method)
+    if t.weighted && (!isnothing(confidence) || method isa LimitedFluctuation)
+        throw(ArgumentError("count-based inference requires unweighted experience"))
+    end
     rate = _ratio(t.actual, t.exposure)
-    expected = t.has_expected ? t.expected : missing
-    ae = t.has_expected ? _ratio(t.actual, expected) : missing
-    result = (events=t.count, exposure=t.exposure, actual=t.actual,
+    expected = isnothing(t.expected) ? missing : t.expected
+    ae = ismissing(expected) ? missing : _ratio(t.actual, expected)
+    result = (events=t.events, exposure=t.exposure, actual=t.actual,
               expected=expected, rate=rate, ae=ae)
     if !isnothing(confidence)
         # Equal-tailed Garwood limits on the Poisson mean, scaled by fixed denominators.
         tail = (1 - confidence) / 2
-        lo = t.count == 0 ? 0.0 : StatsFuns.chisqinvcdf(2.0 * t.count, tail) / 2
-        hi = StatsFuns.chisqinvccdf(2.0 * t.count + 2, tail) / 2
+        lo = t.events == 0 ? 0.0 : StatsFuns.chisqinvcdf(2.0 * t.events, tail) / 2
+        hi = StatsFuns.chisqinvccdf(2.0 * t.events + 2, tail) / 2
         bounds = (rate_lower=lo / t.exposure, rate_upper=hi / t.exposure,
                   ae_lower=ismissing(ae) ? missing : lo / expected,
                   ae_upper=ismissing(ae) ? missing : hi / expected)
         result = merge(result, bounds)
     end
     if !isnothing(method)
-        z = method isa LimitedFluctuation ? credibility(method, t.count) : credibility(method, t.exposure)
-        blended = ismissing(rate) || !t.has_expected ? missing :
+        z = method isa LimitedFluctuation ? credibility(method, t.events) : credibility(method, t.exposure)
+        blended = ismissing(rate) || ismissing(expected) ? missing :
                   z * rate + (1 - z) * expected / t.exposure
         result = merge(result, (credibility=z, adjusted_rate=blended))
     end
@@ -87,7 +131,10 @@ end
     experience_summary(rows; by=(), weight=nothing, confidence=nothing, credibility=nothing)
 
 Summarize an exposure table or other table of positive exposure, integer
-actual counts and optional expected events. Group by a symbol, tuple of symbols
+actual counts and optional expected events. For a single summary you can
+also pass precomputed [`experience_totals`](@ref).
+
+Group by a symbol, tuple of symbols
 or function returning a named tuple. Results follow first appearance.
 
 `events` counts unweighted actual events. `weight` names an amount column or
@@ -105,11 +152,5 @@ function experience_summary(rows; by=(), weight=nothing, confidence=nothing,
     if !isnothing(confidence)
         0 < confidence < 1 || throw(DomainError(confidence, "confidence must be between zero and one"))
     end
-    if !isnothing(weight) && (!isnothing(confidence) || credibility isa LimitedFluctuation)
-        throw(ArgumentError("count-based inference requires unweighted experience"))
-    end
-    rows isa AbstractVector && isempty(rows) && return NamedTuple[]
-    return _aggregate((t, r) -> _accumulate!(t, r, weight),
-                      t -> _summary(t, confidence, credibility), _Experience,
-                      Tables.namedtupleiterator(rows), by)
+    return _grouped_totals(t -> _summary(t, confidence, credibility), rows, by, weight)
 end

@@ -1,21 +1,3 @@
-"""
-    exposure_fraction(from::Date, to::Date; issue=nothing)
-
-Years of exposure, including both endpoints. Divide each calendar year's days
-by its length (Actual/Actual ISDA). With `issue`, use policy years instead,
-including February 29 anniversaries. Complete years contribute exactly one.
-"""
-function exposure_fraction(from::Date, to::Date; issue=nothing)
-    from <= to || throw(DomainError(to, "end precedes start"))
-    origin = isnothing(issue) ? Date(year(from), 1, 1) : issue
-    origin <= from || throw(DomainError(from, "interval starts before issue"))
-    a, b, i = _policy_bounds(origin, from, Year(1))
-    to < b && return (Dates.value(to - from) + 1) / Dates.value(b - a)
-    c, d, j = _policy_bounds(origin, to, Year(1))
-    return Dates.value(b - from) / Dates.value(b - a) + (j - i - 1) +
-           (Dates.value(to - c) + 1) / Dates.value(d - c)
-end
-
 function _column(row, name::Symbol)
     name in propertynames(row) || throw(ArgumentError("missing column $name"))
     return getproperty(row, name)
@@ -31,81 +13,41 @@ function _nonnegative(value, label)
     return Float64(value)
 end
 
-function _expected(row, rates, basis)
-    rate = _nonnegative(_lookup(row, rates), "expected rate")
-    if basis === :intensity
-        return _nonnegative(rate * row.exposure, "expected events")
-    end
-    return -expm1(row.exposure * log1p(-rate))
-end
+_logsurvival(q, years) = years * log1p(-q)
+_expected(::AnnualProbability, q, years) = -expm1(_logsurvival(q, years))
+_expected(::EventIntensity, m, years) = m * years
 
-function _study_rows(basis, row, issue, termination, event, expected, rate_basis,
-                     fraction, study_end, options)
-    for name in (:from, :to, :policy_timestep, :exposure, :actual, :expected, :rate_basis)
+function _study_rows(study, row, issue, termination, event, expected)
+    for name in (:from, :until, :policy_year, :exposure, :actual, :expected, :model)
         name in propertynames(row) && throw(ArgumentError("rename reserved census column $name"))
     end
-    start = _column(row, issue)
-    recorded_end = _column(row, termination)
     target = isnothing(event) ? false : _lookup(row, event)
-    stop = if ismissing(recorded_end)
-        target && throw(ArgumentError("a target event needs an end date"))
-        study_end == typemax(Date) && throw(ArgumentError("open policies need study_end"))
-        typemax(Date)
-    else
-        recorded_end
-    end
-    intervals = exposure(basis, start, stop, target && rate_basis === :probability;
-                         study_end=study_end, options...)
+    intervals = exposure(study, _column(row, issue), _column(row, termination); event=target)
     return map(intervals) do interval
-        # Apply the same observation window before any user-supplied fraction or rate.
-        finish = min(interval.to, study_end)
-        observed = target && interval.from <= stop <= finish
-        detail = merge(row, interval, (to=finish,))
-        years = if isnothing(fraction)
-            origin = isnothing(basis.pol_period) ? nothing : start
-            exposure_fraction(interval.from, finish; issue=origin)
-        else
-            _nonnegative(fraction(detail), "exposure fraction")
-        end
-        years > 0 || throw(DomainError(years, "a retained interval needs positive exposure"))
-        result = merge(detail, (exposure=years, actual=Int(observed), rate_basis=rate_basis))
-        isnothing(expected) && return result
-        return merge(result, (expected=_expected(result, expected, rate_basis),))
+        detail = merge(row, interval)
+        isnothing(expected) && return detail
+        rate = _nonnegative(_lookup(detail, expected), "expected rate")
+        merge(detail, (expected=_expected(study.model, rate, interval.exposure),))
     end
 end
 
 """
-    exposure_table(basis, census; issue=:issue_date, termination=:end_date,
-                   event=:event, expected=nothing, rate_basis=:probability,
-                   fraction=nothing, study_start=typemin(Date), study_end=typemax(Date),
-                   left_partials=true, right_partials=true)
+    exposure_table(study, census; issue=:issue_date, termination=:end_date,
+                   event=:event, expected=nothing)
 
-Expand a Tables.jl census with one record per policy spell. Return named tuples
-retaining census columns and adding `from`, `to`, `policy_timestep`, `exposure`
-(in years), `actual` (0 or 1), `rate_basis`, and optionally `expected` (events). These column
-names are reserved. An open spell can have a missing end with a finite study end.
+Apply [`exposure`](@ref) to one census row per policy spell. Accept a Tables.jl
+source and retain its columns alongside the exposure fields and optionally
+`expected` events. Those output names are reserved.
 
-`event` is a Boolean column name, a predicate on a census row, or `nothing` for
-a study without terminating events. For `:probability`, continue the target
-event to the earlier of interval end and study end. Convert an annual probability q to 1 − (1 − q)^exposure.
-For `:intensity`, stop on the event date and multiply the annual intensity by
-exposure. `expected` supplies that annual input as a number, a column name or a
-function of the expanded row. Leave it out for observed experience only.
-
-By default use policy years on an anniversary or combined basis and calendar
-years otherwise. Override with `fraction = row -> ...` on the dated row.
+`event` is a Boolean column name, a predicate on a census row or `nothing` for
+a study without terminating events. Supply an annual input as a number,
+a column name or a function of the expanded row. `AnnualProbability()`
+converts a probability q to 1 − (1 − q)^exposure. `EventIntensity()`
+multiplies an intensity by exposure. Omit `expected` for observed experience.
 """
-function exposure_table(basis::AnniversaryCalendar, census;
-                        issue::Symbol=:issue_date, termination::Symbol=:end_date,
-                        event=:event, expected=nothing, rate_basis::Symbol=:probability,
-                        fraction=nothing, study_start::Date=typemin(Date),
-                        study_end::Date=typemax(Date), left_partials::Bool=true,
-                        right_partials::Bool=true)
-    rate_basis in (:probability, :intensity) || throw(ArgumentError("unknown rate basis $rate_basis"))
-    options = (study_start=study_start, left_partials=left_partials, right_partials=right_partials)
+function exposure_table(study::Study, census; issue::Symbol=:issue_date,
+                        termination::Symbol=:end_date, event=:event, expected=nothing)
     rows = [detail for row in Tables.namedtupleiterator(census)
-            for detail in _study_rows(basis, row, issue, termination, event, expected,
-                                      rate_basis, fraction, study_end, options)]
-    # An empty flattened comprehension can infer Any[], which is not a row table.
+            for detail in _study_rows(study, row, issue, termination, event, expected)]
     return isempty(rows) ? NamedTuple[] : rows
 end

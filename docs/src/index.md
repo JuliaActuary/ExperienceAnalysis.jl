@@ -17,9 +17,10 @@ census = [
     (policy_id=3, issue_date=Date(2024), end_date=missing,
      status=:active, issue_age=60, face=200_000, q=0.02),
 ]
-basis = ExperienceAnalysis.Anniversary(Year(1))
+basis = Anniversary(Year(1))
 window = (study_start=Date(2025), study_end=Date(2025, 12, 31))
-rows = exposure_table(basis, census; window..., event=r -> r.status == :death, expected=:q)
+study = Study(basis, AnnualProbability(); window...)
+rows = exposure_table(study, census; event=r -> r.status == :death, expected=:q)
 [(id=r.policy_id, years=r.exposure, actual=r.actual, expected=r.expected) for r in rows]
 ```
 
@@ -28,7 +29,7 @@ The death receives a full year. The lapse contributes 181 days. The active polic
 ```@example study
 @assert rows[1].actual == 1 && rows[1].exposure == 1
 @assert rows[2].exposure ≈ 181 / 365
-@assert rows[3].policy_timestep == 2
+@assert rows[3].policy_year == 2
 counts = only(experience_summary(rows))
 amounts = only(experience_summary(rows; weight=:face))
 @assert amounts.actual == 100_000
@@ -40,18 +41,18 @@ The portfolio A/E divides total actual by total expected. With face weights, bot
 ## Group and reconcile
 
 ```@example study
-groups = experience_summary(rows; by=(:issue_age, :policy_timestep))
+groups = experience_summary(rows; by=(:issue_age, :policy_year))
 @assert sum(g -> g.expected, groups) ≈ counts.expected
 @assert sum(g -> g.events, groups) == counts.events
-experience_summary(rows; by=r -> (attained_age=r.issue_age + r.policy_timestep - 1,))
+experience_summary(rows; by=r -> (attained_age=r.issue_age + r.policy_year - 1,))
 ```
 
 The age calculation above assumes annual anniversaries and the issue-age convention in the census. A rate function can look up a select row by issue age and duration. Return an annual input on the chosen basis. For example, this small assumption table distinguishes the first and second year.
 
 ```@example study
 rates = Dict((55, 1) => 0.012, (60, 2) => 0.018)
-revised = exposure_table(basis, census; window..., event=r -> r.status == :death,
-                         expected=r -> rates[(r.issue_age, r.policy_timestep)])
+revised = exposure_table(study, census; event=r -> r.status == :death,
+                         expected=r -> rates[(r.issue_age, r.policy_year)])
 only(experience_summary(revised; confidence=0.95, credibility=LimitedFluctuation()))
 ```
 
@@ -60,10 +61,10 @@ For posterior estimates and partial pooling across groups, see [Bayesian studies
 
 ## Study withdrawals
 
-For recurring transactions, keep the actual time at risk. Setting `event=nothing` turns off event continuation. Each dated transaction must match exactly one interval for its policy. Grouping includes periods with no activity.
+For recurring transactions, keep the actual time at risk. Use `EventIntensity()` with `event=nothing` when no exit counts as an event. Each dated transaction must match exactly one interval for its policy. Grouping includes periods with no activity.
 
 ```@example study
-at_risk = exposure_table(basis, census; window..., event=nothing)
+at_risk = exposure_table(Study(basis, EventIntensity(); window...), census; event=nothing)
 withdrawals = [
     (policy_id=2, date=Date(2025, 1, 2), amount=200.0),
     (policy_id=2, date=Date(2025, 6, 30), amount=300.0),

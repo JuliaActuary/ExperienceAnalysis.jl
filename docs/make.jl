@@ -6,6 +6,7 @@ makedocs(;
     pages=[
         "Overview" => "index.md",
         "Exposure conventions" => "intervals.md",
+        "Migrating from 2.x" => "migration.md",
         "Statistical assumptions" => "statistics.md",
         "Bayesian studies" => "bayesian.md",
         "API Reference" => "api.md",

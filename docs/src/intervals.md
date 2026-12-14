@@ -2,45 +2,74 @@
 
 ## Choose the boundaries
 
-| Basis | Boundaries | Timestep |
-|---|---|---|
-| `Anniversary(Year(1))` | Policy anniversaries | Policy year from issue |
-| `Calendar(Month(3))` | Calendar quarters | `nothing` |
-| `AnniversaryCalendar(Year(1), Year(1))` | Policy anniversaries and January 1 | Policy year from issue |
+Each schedule specifies dates on which a new interval starts. `refine` uses the union of those dates. It gives the coarsest schedule that respects every input boundary. Reordering, regrouping or repeating inputs produces the same intervals.
 
-Qualify constructors with `ExperienceAnalysis.`. All dates are inclusive. Period lengths must be positive. The policy schedule stays anchored to issue. Monthly anniversaries from January 31 return to March 31 after February. February 29 maps to February 28 in common years and returns to February 29 in leap years.
+| Schedule | Boundaries |
+|---|---|
+| `Anniversary(Year(1))` | Policy anniversaries |
+| `Calendar(Quarter(1))` | Calendar quarters |
+| `Cutpoints(dates)` | Specific dates, such as a change in rates |
+| `refine(Anniversary(Year(1)), Calendar(Year(1)))` | Policy anniversaries and January 1 |
+
+Periods must be positive. Monthly anniversaries from January 31 return to March 31 after February. February 29 maps to February 28 in common years and returns to February 29 in leap years. For a standalone `Cutpoints` schedule, provide a study end to continue an event beyond the final cut.
 
 ```@example intervals
 using Dates, ExperienceAnalysis
-basis = ExperienceAnalysis.AnniversaryCalendar(Year(1), Year(1))
+annual = Anniversary(Year(1))
+calendar = Calendar(Year(1))
+change = Cutpoints([Date(2024, 2, 1)])
+schedule = refine(annual, calendar, change)
 issue, stop = Date(2023, 7, 1), Date(2024, 2, 10)
-exposure(basis, issue, stop)
+study = Study(schedule, EventIntensity())
+rows = exposure(study, issue, stop; event=true)
+@assert getproperty.(rows, :from) == [issue, Date(2024), Date(2024, 2, 1)]
+@assert rows[end].until == Date(2024, 2, 11)
+rows
 ```
+
+Census and study dates are inclusive. Output intervals are half-open. The date test is `r.from <= date < r.until`, so February 1 belongs to exactly one row. The field `policy_year` always describes the beginning of a row. Include annual anniversaries in the schedule when policy year must be constant throughout a row.
 
 ## Continuation and partials
 
-The fourth positional argument to `exposure` defaults to false and broadcasts alongside issue and termination dates. In `exposure`, when true, an event observed within the study receives exposure to the next boundary, even if it falls beyond study end. In `exposure_table`, the study end caps continuation for all events. A future event always stops contributing at study end. With a combined basis, continuation ends at the earlier of the calendar and policy boundaries.
+`EventIntensity()` counts time through the exit day. `AnnualProbability()` credits the target event through the end of its interval. Both stop at study end. Only an event observed within the study contributes to `actual`. Competing exits stop on the recorded day.
 
 ```@example intervals
-continued = exposure(basis, issue, stop, true; study_end=Date(2024, 3, 31))
-@assert last(continued).to == Date(2024, 6, 30)
-exposure.(basis, [issue, issue], [stop, stop], [true, false])
+cutoff = Date(2024, 3, 31)
+binary = Study(schedule, AnnualProbability(); study_end=cutoff)
+continued = exposure(binary, issue, stop; event=true)
+@assert last(continued).until == Date(2024, 4, 1)
+@assert last(continued).actual == 1
+continued
 ```
 
-- `left_partials=false` drops a period truncated by study start. A period starting on a boundary stays.
-- `right_partials=false` drops any interval whose natural end lies after study end. Deaths, lapses and survivors have the same eligibility rule.
+- `left_partials=false` drops an interval truncated by study start. A period starting on a boundary or at issue stays.
+- `right_partials=false` drops an interval whose natural end lies after study end for deaths, lapses and survivors alike.
 - No overlap, or exclusion of every interval, returns an empty collection.
 
+## What survives a split?
+
+The default counts actual days in each policy year, independent of the schedule. To count days in each calendar year, pass `fraction=exposure_fraction` to `Study`. For a fixed denominator, use `fraction=(a, b) -> Dates.value(b - a) / 365.25`.
+
+For unchanged time at risk, an additive year fraction and a constant intensity, splitting preserves total exposure, expected events and the likelihood. Excluding partial intervals can change which days enter the study. Always compare the windows first.
+
 ```@example intervals
-cutoff = Date(2024, 1, 31)
-@assert last(exposure(basis, issue, stop, true; study_end=cutoff)).to == cutoff
-exposure(basis, issue, stop; study_end=cutoff, right_partials=false)
+coarse = exposure(Study(annual, EventIntensity()), issue, stop; event=true)
+@assert experience_totals(rows).exposure ≈ experience_totals(coarse).exposure
+@assert study_loglikelihood(0.04, rows) ≈ study_loglikelihood(0.04, coarse)
+experience_summary(rows)
 ```
 
-## Fractions and split intervals
+For a fixed window, conditional survival probabilities multiply. With a 10% conditional probability of death in each half, the full-year probability is `1 - 0.9 * 0.9 = 0.19`. Only survivors enter the second half. The two row expectations sum to 0.20 for someone observed in both halves. A death in the first half earns exposure only through that half. Changing the observation intervals can therefore change A/E and the binary likelihood.
 
-The default fraction uses actual days in each policy year for anniversary and combined bases. A pure calendar basis uses actual days in each calendar year. Override with a row callback such as `fraction=r -> (Dates.value(r.to - r.from) + 1) / 365.25`.
+## Combine batches
 
-A person must still be exposed when entering each interval. If a full interval has conditional event probabilities of 0.10 and 0.20 in successive pieces, the probability from the original start is `0.10 + 0.90 * 0.20 = 0.28`. A study of observed intervals instead uses only the actual survivors entering the second piece. Changing the basis can therefore change both event continuation and aggregate expected events.
+Use `experience_totals` for disjoint batches of the **same observations**. Add the totals, then compute A/E, credibility or a posterior. Empty batches contribute zero. Addition checks model, weighting status and presence of expectations. Keep the units, study definitions and weight conventions consistent across batches.
+
+```@example intervals
+a = experience_totals(rows[1:1])
+b = experience_totals(rows[2:end])
+@assert only(experience_summary(a + b)).rate ≈ only(experience_summary(rows)).rate
+gamma_posterior(a + b; shape=2, rate=50)
+```
 
 See the Society of Actuaries' [Experience Study Calculations](https://www.soa.org/globalassets/assets/files/research/experience-study-calculations.pdf).

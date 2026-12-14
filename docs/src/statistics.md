@@ -2,20 +2,20 @@
 
 ## Expected events
 
-Choose the annual input and event convention together. For a row with exposure in years equal to `t`, the two methods are:
+Choose the annual input and event convention together. Let `t` be the exposure in years for one row.
 
-| `rate_basis` | Annual input | Expected events | Target event exposure |
+| Observation model | Annual input | Expected events | Target event exposure |
 |---|---|---|---|
-| `:probability` (default) | Probability `q` between 0 and 1 | `1 - (1 - q)^t` | Continue through the earlier of interval end and study end |
-| `:intensity` | Nonnegative intensity `m` | `m * t` | Through the event day |
+| `AnnualProbability()` | Probability `q` between 0 and 1 | `1 - (1 - q)^t` | Continue through the earlier of interval end and study end |
+| `EventIntensity()` | Nonnegative intensity `m` | `m * t` | Through the event day |
 
 The probability conversion uses a constant force within each row. Under either method, split wherever the assumption changes. Competing exits stop on their recorded dates. The observed `rate` is events divided by exposure years. With partial intervals it need not equal a fitted annual probability.
 
 ```@example rates
 using Dates, ExperienceAnalysis
 census = [(issue_date=Date(2025), end_date=Date(2025, 3, 31), event=true)]
-b = ExperienceAnalysis.Anniversary(Year(1))
-central = exposure_table(b, census; rate_basis=:intensity, expected=0.04)
+b = Anniversary(Year(1))
+central = exposure_table(Study(b, EventIntensity()), census; expected=0.04)
 @assert only(central).expected ≈ 0.04 * 90 / 365
 only(experience_summary(central))
 ```

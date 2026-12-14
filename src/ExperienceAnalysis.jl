@@ -4,7 +4,8 @@ using Dates
 import StatsFuns
 import Tables
 
-export exposure, exposure_table, exposure_fraction, experience_summary,
+export Study, Anniversary, Calendar, Cutpoints, refine, policy_step, AnnualProbability, EventIntensity,
+    exposure, exposure_table, exposure_fraction, experience_totals, experience_summary,
     LimitedFluctuation, BuhlmannStraub, credibility, transaction_summary,
     study_loglikelihood, gamma_posterior
 

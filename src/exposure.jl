@@ -1,118 +1,209 @@
-abstract type ExposurePeriod end
+abstract type Schedule end
+Base.broadcastable(s::Schedule) = Ref(s)
 
 """
-    AnniversaryCalendar(policy_period, calendar_period)
+    Anniversary(period)
 
-Split at both policy anniversaries and calendar boundaries. A split at a
-calendar boundary does not advance the policy timestep.
+Cut at multiples of a positive period from the original issue date. A monthly
+schedule from January 31 returns to March 31 after February.
 """
-struct AnniversaryCalendar{T<:Union{Nothing,DatePeriod},U<:Union{Nothing,DatePeriod}} <: ExposurePeriod
-    pol_period::T
-    cal_period::U
-
-    function AnniversaryCalendar(policy::T, calendar::U) where {T<:Union{Nothing,DatePeriod},U<:Union{Nothing,DatePeriod}}
-        isnothing(policy) && isnothing(calendar) && throw(ArgumentError("supply at least one period"))
-        for p in (policy, calendar)
-            isnothing(p) || Dates.value(p) > 0 || throw(DomainError(p, "period must be positive"))
-        end
-        return new{T,U}(policy, calendar)
+struct Anniversary{P<:DatePeriod} <: Schedule
+    period::P
+    function Anniversary(period::P) where {P<:DatePeriod}
+        Dates.value(period) > 0 || throw(DomainError(period, "period must be positive"))
+        new{P}(period)
     end
 end
 
-"""Split at multiples of `period` from the original issue date."""
-Anniversary(period::DatePeriod) = AnniversaryCalendar(period, nothing)
-
-"""Split on calendar boundaries, e.g. `Calendar(Month(3))` for quarters."""
-Calendar(period::DatePeriod) = AnniversaryCalendar(nothing, period)
-
-Base.broadcastable(basis::ExposurePeriod) = Ref(basis)
-
-function validate(from::Date, to::Date, study_start::Date, study_end::Date)
-    from <= to || throw(DomainError(from, "issue date follows end date $to"))
-    study_start <= study_end || throw(DomainError(study_start, "study starts after $study_end"))
-    return from <= study_end && study_start <= to
+"""Cut on calendar boundaries, e.g. `Calendar(Quarter(1))` for quarters."""
+struct Calendar{P<:DatePeriod} <: Schedule
+    period::P
+    function Calendar(period::P) where {P<:DatePeriod}
+        Dates.value(period) > 0 || throw(DomainError(period, "period must be positive"))
+        new{P}(period)
+    end
 end
 
-# Locate the containing policy interval directly, even for a study starting
-# decades after issue. Month/year distances can overcount by one before the
-# anniversary day. Always add to issue to avoid drift after short months.
+"""
+    Cutpoints(dates)
+
+Start new intervals on the supplied dates, e.g. when a rate table changes.
+The final interval is open-ended. Use a finite study end if an event can
+continue beyond the last cut.
+"""
+struct Cutpoints <: Schedule
+    dates::Vector{Date}
+    Cutpoints(dates) = new(sort!(unique!(collect(Date, dates))))
+end
+
+struct Refinement{A<:Schedule,B<:Schedule} <: Schedule
+    a::A
+    b::B
+end
+
+"""
+    refine(schedule, others...)
+
+Return the common refinement. An interval ends at the next boundary of any
+input schedule. Coincident boundaries count once, in any order.
+"""
+refine(s::Schedule) = s
+refine(a::Schedule, b::Schedule, rest::Schedule...) = refine(Refinement(a, b), rest...)
+
+# Locate the containing interval directly. Month/year distances can overcount
+# by one before the anniversary day. Always add to issue to avoid drift.
 _elapsed(a, b, ::Year) = year(b) - year(a)
 _elapsed(a, b, ::Month) = 12 * (year(b) - year(a)) + month(b) - month(a)
-_elapsed(a, b, ::Dates.Quarter) = div(_elapsed(a, b, Month(1)), 3)
+_elapsed(a, b, ::Quarter) = div(_elapsed(a, b, Month(1)), 3)
 _elapsed(a, b, ::Week) = div(Dates.value(b - a), 7)
 _elapsed(a, b, ::Day) = Dates.value(b - a)
 
-function _policy_bounds(issue, start, period)
-    n = div(_elapsed(issue, start, period), Dates.value(period))
-    n -= issue + n * period > start
-    return (issue + n * period, issue + (n + 1) * period, n + 1)
+function _step(period, issue, date)
+    n = div(_elapsed(issue, date, period), Dates.value(period))
+    return n + 1 - (issue + n * period > date)
 end
-_policy_bounds(issue, start, ::Nothing) = (issue, typemax(Date), nothing)
 
-function _calendar_bounds(start, period)
-    first = floor(start, period)
-    return first, first + period
+"""Return the one-based policy timestep containing `date` for `policy_step(period, issue, date)`."""
+function policy_step(period::DatePeriod, issue::Date, date::Date)
+    date >= issue || throw(DomainError(date, "date precedes issue"))
+    return _step(Anniversary(period).period, issue, date)
 end
-_calendar_bounds(start, ::Nothing) = (typemin(Date), typemax(Date))
+
+function _bounds(s::Anniversary, issue, date)
+    n = _step(s.period, issue, date)
+    return issue + (n - 1) * s.period, issue + n * s.period
+end
+
+function _bounds(s::Calendar, issue, date)
+    first = floor(date, s.period)
+    return first, first + s.period
+end
+
+function _bounds(s::Cutpoints, issue, date)
+    i = searchsortedlast(s.dates, date)
+    return (i == 0 ? issue : s.dates[i],
+            i == length(s.dates) ? typemax(Date) : s.dates[i + 1])
+end
+
+function _bounds(s::Refinement, issue, date)
+    a, b = _bounds(s.a, issue, date)
+    c, d = _bounds(s.b, issue, date)
+    return max(a, c), min(b, d)
+end
 
 """
-    exposure(basis, from::Date, to::Date, continued_exposure=false;
-             study_start=typemin(Date), study_end=typemax(Date),
-             left_partials=true, right_partials=true)
+    exposure_fraction(from, until; issue=nothing)
 
-Return inclusive `(from, to, policy_timestep)` intervals in date order.
-The timestep is one-based from issue, or `nothing` on a pure calendar basis.
+Years in the half-open interval `[from, until)`. Use actual days in each
+calendar year, or each policy year when `issue` is supplied. An empty
+interval has zero exposure.
+"""
+function exposure_fraction(from::Date, until::Date; issue=nothing)
+    from <= until || throw(DomainError(until, "end precedes start"))
+    origin = isnothing(issue) ? Date(year(from), 1, 1) : issue
+    origin <= from || throw(DomainError(from, "interval starts before issue"))
+    i = _step(Year(1), origin, from)
+    a, b = origin + Year(i - 1), origin + Year(i)
+    until <= b && return Dates.value(until - from) / Dates.value(b - a)
+    j = _step(Year(1), origin, until)
+    c, d = origin + Year(j - 1), origin + Year(j)
+    return Dates.value(b - from) / Dates.value(b - a) + (j - i - 1) +
+           Dates.value(until - c) / Dates.value(d - c)
+end
 
-With continuation, a termination observed in the study receives the rest of
-its interval, even beyond study end. A later termination is censored at study
-end. Disable partials to exclude intervals whose natural boundaries fall
-outside the study, regardless of the outcome. Non-overlapping dates give
-an empty vector. The higher-level `exposure_table` caps continuation at study end.
+abstract type ObservationModel end
+
+"""Observe a binary outcome over an interval with a constant force implied by an annual probability."""
+struct AnnualProbability <: ObservationModel end
+
+"""Observe an event count and time at risk through the event day, using an annual intensity."""
+struct EventIntensity <: ObservationModel end
+
+"""
+    Study(schedule, model; study_start=typemin(Date), study_end=typemax(Date),
+          left_partials=true, right_partials=true, fraction=nothing)
+
+Pair a boundary schedule with `AnnualProbability()` or `EventIntensity()`.
+Study dates are inclusive. Disable a partial to exclude intervals whose
+natural boundary lies outside the corresponding end of the study.
+
+The default counts years from issue, independently of the schedule.
+Supply `fraction=exposure_fraction` for calendar years or a function of
+two dates, inclusive start and exclusive end.
+"""
+struct Study{S<:Schedule,M<:ObservationModel,F}
+    schedule::S
+    model::M
+    study_start::Date
+    study_end::Date
+    left_partials::Bool
+    right_partials::Bool
+    fraction::F
+
+    function Study(schedule::S, model::M; study_start::Date=typemin(Date),
+                   study_end::Date=typemax(Date), left_partials::Bool=true,
+                   right_partials::Bool=true, fraction=nothing) where {S<:Schedule,M<:ObservationModel}
+        study_start <= study_end || throw(DomainError(study_start, "study starts after $study_end"))
+        new{S,M,typeof(fraction)}(schedule, model, study_start, study_end,
+                                  left_partials, right_partials, fraction)
+    end
+end
+Base.broadcastable(s::Study) = Ref(s)
+
+# Inclusive input dates are converted once at the observation boundary.
+_after(date) = date == typemax(Date) ? date : date + Day(1)
+_until(::EventIntensity, boundary, observed_stop, event) = min(boundary, observed_stop)
+_until(::AnnualProbability, boundary, observed_stop, event) = event ? boundary : min(boundary, observed_stop)
+
+"""
+    exposure(study, issue, end_date; event=false)
+
+Observe one policy spell. `end_date` is the inclusive last observed day or
+`missing` for an open spell with a finite study end. Set `event=true` only
+for the target decrement. Each named tuple has half-open dates `from` and
+`until`, the policy year at entry, exposure years, actual (0 or 1) and model.
+Only the target event under `AnnualProbability()` receives the rest of its
+interval, always capped at study end.
 
 ```jldoctest
 julia> using Dates, ExperienceAnalysis
 
-julia> b = ExperienceAnalysis.Anniversary(Year(1));
+julia> study = Study(Anniversary(Year(1)), EventIntensity());
 
-julia> only(exposure(b, Date(2025, 1, 1), Date(2025, 3, 31))).to
-2025-03-31
+julia> only(exposure(study, Date(2025), Date(2025, 3, 31))).until
+2025-04-01
 ```
 """
-function exposure(
-    basis::AnniversaryCalendar, from::Date, to::Date, continued_exposure=false;
-    study_start::Date=typemin(Date), study_end::Date=typemax(Date),
-    left_partials::Bool=true, right_partials::Bool=true,
-)
-    T = isnothing(basis.pol_period) ? Nothing : Int
-    rows = NamedTuple{(:from, :to, :policy_timestep),Tuple{Date,Date,T}}[]
-    validate(from, to, study_start, study_end) || return rows
-    start = max(from, study_start)
-    stop = min(to, study_end)
-    pol, next_pol, step = _policy_bounds(from, start, basis.pol_period)
-    cal, next_cal = _calendar_bounds(start, basis.cal_period)
-    keep_left = left_partials || max(pol, cal) == start
-    extend = continued_exposure && to <= study_end
-    while true
-        boundary = min(next_pol, next_cal)
-        natural_end = boundary - Day(1)
-        last_period = stop < boundary
-        if !right_partials && natural_end > study_end
-            break
+function exposure(study::Study{S,M}, issue::Date, end_date::Union{Missing,Date};
+                  event::Bool=false) where {S,M}
+    stop = if ismissing(end_date)
+        event && throw(ArgumentError("a target event needs an end date"))
+        study.study_end == typemax(Date) && throw(ArgumentError("open policies need study_end"))
+        typemax(Date)
+    else
+        end_date
+    end
+    issue <= stop || throw(DomainError(issue, "issue date follows end date $stop"))
+    rows = Vector{@NamedTuple{from::Date, until::Date, policy_year::Int, exposure::Float64,
+                       actual::Int, model::M}}()
+    start = max(issue, study.study_start)
+    horizon = _after(study.study_end)
+    observed_stop = _after(min(stop, study.study_end))
+    target = event && stop <= study.study_end
+    while start < observed_stop
+        left, right = _bounds(study.schedule, issue, start)
+        !study.right_partials && right > horizon && break
+        if study.left_partials || max(left, issue) == start
+            observed = target && stop < right
+            until = _until(study.model, min(right, horizon), observed_stop, observed)
+            until == typemax(Date) && throw(ArgumentError("open interval needs a finite study end"))
+            years = isnothing(study.fraction) ? exposure_fraction(start, until; issue) :
+                    study.fraction(start, until)
+            isfinite(years) && years > 0 || throw(DomainError(years, "expected positive finite exposure"))
+            push!(rows, (from=start, until=until, policy_year=_step(Year(1), issue, start),
+                         exposure=Float64(years), actual=Int(observed), model=study.model))
         end
-        if keep_left
-            finish = extend ? natural_end : min(natural_end, stop)
-            push!(rows, (from=start, to=finish, policy_timestep=step))
-        end
-        last_period && break
-        start = boundary
-        keep_left = true
-        if next_pol == boundary
-            step += 1
-            next_pol = from + step * basis.pol_period
-        end
-        if next_cal == boundary
-            next_cal += basis.cal_period
-        end
+        start = right
     end
     return rows
 end

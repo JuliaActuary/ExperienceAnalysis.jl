@@ -15,12 +15,20 @@ include("study.jl")
     q = @. inv(1 + exp(-(params.center + params.spread * params.z)))
     p = @. 1 - (1 - q)^(274 / 366)
     @test Turing.loglikelihood(model, params) ≈
-        3 * log(p[1]) + 72 * log1p(-p[1]) + log(p[2]) + 24 * log1p(-p[2])
+        2 * log(p[1]) + 73 * log1p(-p[1]) + 2 * log(p[2]) + 23 * log1p(-p[2])
     @test Turing.logprior(model, params) ≈ logpdf(Normal(-3, 1), params.center) +
         logpdf(Exponential(0.5), params.spread) + sum(x -> logpdf(Normal(), x), params.z)
     gradient = ForwardDiff.gradient(q) do rates
         study_loglikelihood(r -> rates[r.group], binary)
     end
     @test gradient ≈ @. (274 / 366) * (1 - q)^(274 / 366 - 1) *
-        ([3, 1] / p - [72, 24] / (1 - p))
+        ([2, 2] / p - [73, 23] / (1 - p))
+end
+
+@testset "Tutorial summaries across iterations and chains" begin
+    probabilities = reshape([[x, 10x] for x in 0.01:0.01:0.04], 2, 2)
+    estimates = group_estimates(probabilities)
+    @test getproperty.(estimates, :mean) ≈ [0.025, 0.25]
+    @test estimates[1].lower ≈ 0.01075
+    @test estimates[2].upper ≈ 0.3925
 end

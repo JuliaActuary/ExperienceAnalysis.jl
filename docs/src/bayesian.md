@@ -1,82 +1,114 @@
-# Bayesian studies
+# Bayesian tutorial — from deaths to a posterior
 
-Use the same census and study window for point estimates and a likelihood. Each row from [`exposure_table`](@ref) records its observation `model`. Choose that model before fitting the model, because the target event receives different exposure under the two conventions. Both methods below use unweighted events. A face amount is not an event count.
+**What mortality intensity is consistent with four deaths in 100 lives?** Estimate a common intensity, turn it into a one-year prediction, then assess whether the experience supports a change to a baseline assumption.
 
-## Estimate an annual intensity
+Start in a fresh session with [ExperienceAnalysis 3](index.md) and run the blocks in order. This tutorial uses an exact Gamma update. No sampler is required. The [Turing tutorial](turing.md) uses the same data to fit a hierarchical model.
 
-Four of 100 lives die halfway through a leap year. The remaining 96 contribute a year each, for 98 years at risk. The illustrative prior has mean 0.04 per year and contributes 50 years to the posterior denominator.
+## 1. Measure time at risk
+
+Group 1 has 75 lives and group 2 has 25. In each group two people die on July 1, day 183 of a 366-day year. Everyone else remains under observation through December 31. Use `EventIntensity()` because the timing of each death is available. Treat the four deaths as unweighted events.
 
 ```@example posterior
 using Dates, ExperienceAnalysis
-census = [(issue_date=Date(2024), end_date=i <= 4 ? Date(2024, 7, 1) : Date(2024, 12, 31),
-           event=i <= 4, group=i % 4 == 0 ? 2 : 1) for i in 1:100]
+
+census = map(1:100) do id
+    death = id in (1, 2, 76, 77)
+    (issue_date=Date(2024), end_date=death ? Date(2024, 7, 1) : Date(2024, 12, 31),
+     event=death, group=id <= 75 ? 1 : 2)
+end
 basis = Anniversary(Year(1))
 at_risk = exposure_table(Study(basis, EventIntensity()), census; expected=0.04)
-post = only(gamma_posterior(at_risk; shape=2, rate=50))
-@assert post.events == 4 && post.offset == 98
-@assert post.mean ≈ 6/148
-post
+observed = only(experience_summary(at_risk))
+@assert observed.events == 4 && observed.exposure == 98 # hide
+@assert observed.expected ≈ 3.92 # hide
+(events=observed.events, years=observed.exposure, rate=observed.rate, ae=observed.ae)
 ```
 
-The [Gamma–Poisson update](https://cran.rstudio.com/web/packages/glmbayes/vignettes/Chapter-02-S04.html) adds events to the prior shape and time at risk to the prior rate. The same parameter-dependent likelihood arises under a constant event intensity with independent censoring, using the recorded inclusive exposure as time at risk. This is a continuous-time approximation when dates are rounded to days. The bounds are equal-tailed posterior credible limits. For posterior draws in Distributions.jl, use `Gamma(post.shape, inv(post.rate))` because its second argument is scale.
+There are `96 + 4 * 0.5 = 98` years at risk. The crude rate is `4 / 98`, about 4.08 deaths per 100 exposure years. A baseline intensity of 0.04 implies 3.92 expected deaths. The baseline lets us compute A/E. We choose the prior separately.
 
-For a common intensity, event count and total time at risk are sufficient. Reduce disjoint batches once before sampling. Apply the prior once to the combined data. Keep the rows for varying rates or interval probabilities.
+## 2. Choose a prior and update it
+
+Assume a common constant intensity `m`, independent lives and noninformative censoring. With `D` deaths and `T` years at risk, the likelihood is proportional to `m^D * exp(-m * T)`. Using the recorded event day in the exposure is a daily approximation to continuous event times.
+
+Use a Gamma prior with **shape 2 and rate 50**. Its mean is `2 / 50 = 0.04`. The rate contributes the equivalent of 50 exposure years to this update. These are illustrative assumptions. Choose the strength from information independent of the study to avoid counting the same experience twice.
 
 ```@example posterior
-totals = experience_totals(at_risk[1:50]) + experience_totals(at_risk[51:100])
+post = only(gamma_posterior(at_risk; shape=2, rate=50, level=0.95))
+@assert post.shape == 2 + observed.events
+@assert post.rate == 50 + observed.exposure
+@assert post.mean ≈ 6 / 148
+(mean=post.mean, lower=post.lower, upper=post.upper)
+```
+
+The posterior has shape 6 and rate 148. Its mean is **4.05 deaths per 100 exposure years**. The equal-tailed 95% credible interval ranges from about 1.49 to 7.88 deaths per 100 exposure years. Under this model and prior, 95% of the posterior probability for the intensity lies in that interval. A future death count has additional uncertainty.
+
+The field `post.rate` is the **Gamma rate parameter**. Use `post.mean` for the posterior mean intensity. Distributions.jl takes a scale as its second argument, so the equivalent distribution is `Gamma(post.shape, inv(post.rate))`.
+
+## 3. Predict a one-year outcome
+
+What probability of death would you assign to one new life from this population? At a fixed intensity `m`, one-year survival is `exp(-m)`. Average survival over the Gamma posterior with shape `a` and rate `b` to get `(b / (b + 1))^a`. This assumes the new life faces the same intensity for the full year with no competing exit.
+
+```@example posterior
+survival = (post.rate / (post.rate + 1))^post.shape
+next_year_q = 1 - survival
+@assert isapprox(next_year_q, 0.0395988268; atol=1e-9) # hide
+round(100 * next_year_q; digits=2)
+```
+
+The predictive probability is **3.96%**. An annual intensity and a one-year probability have different units. Averaging survival across the posterior also accounts for uncertainty in the intensity.
+
+## 4. Estimate a multiplier on expected events
+
+Suppose the baseline intensities are fixed and share an unknown multiplier `k`. The denominator for this update is total expected deaths. Use `offset=:expected` and give `k` a Gamma prior with mean one.
+
+```@example posterior
+relative = only(gamma_posterior(at_risk; shape=2, rate=2, offset=:expected))
+@assert relative.offset ≈ 98 * 0.04
+@assert relative.mean ≈ 6 / (2 + 3.92)
+(raw_ae=observed.ae, posterior_ae=relative.mean,
+ lower=relative.lower, upper=relative.upper)
+```
+
+The raw A/E is 1.020. The posterior mean multiplier is 1.014, with a 95% credible interval of about 0.372 to 1.971. One is well inside this interval. Four deaths leave substantial uncertainty about the size and direction of a change.
+
+Here all policies have the same baseline. The two priors are consistent under `m = 0.04 * k`, which gives a useful check.
+
+```@example posterior
+@assert post.mean ≈ 0.04 * relative.mean
+@assert post.lower ≈ 0.04 * relative.lower
+@assert post.upper ≈ 0.04 * relative.upper
+nothing # hide
+```
+
+With varying baseline intensities, the multiplier preserves their relative differences. Supply the annual inputs to `exposure_table` using a column or a function. If an event has zero expected deaths, check the assumption lookup. No finite multiplier can explain that event.
+
+## 5. Decide which observations belong together
+
+**Separate estimates.** Use `by` for an independent update in each group. Each group starts with the same fixed prior.
+
+```@example posterior
+groups = gamma_posterior(at_risk; shape=2, rate=50, by=:group)
+@assert [g.offset for g in groups] == [74, 24] # hide
+@assert [g.mean for g in groups] ≈ [4/124, 4/74] # hide
+[(group=g.group, years=g.offset, crude=g.events/g.offset, posterior=g.mean) for g in groups]
+```
+
+| Group | Deaths | Exposure years | Crude rate per 100 years | Posterior mean per 100 years |
+|---|---:|---:|---:|---:|
+| 1 | 2 | 74 | 2.70 | 3.23 |
+| 2 | 2 | 24 | 8.33 | 5.41 |
+
+The prior contributes 50 of 124 years in the first group and 50 of 74 in the second. That explains why the smaller group's estimate moves further toward 4 per 100 years. The groups do not learn from one another in this calculation.
+
+**One estimate across batches.** If the two batches represent a single population, combine their sufficient statistics and apply the prior once. A common intensity needs only the event count and time at risk.
+
+```@example posterior
+batch1 = experience_totals(at_risk[1:75])
+batch2 = experience_totals(at_risk[76:100])
+totals = batch1 + batch2
 @assert only(gamma_posterior(totals; shape=2, rate=50)) == post
 @assert study_loglikelihood(0.04, totals) ≈ study_loglikelihood(0.04, at_risk)
 only(experience_summary(totals))
 ```
 
-## Estimate an A/E multiplier
-
-Use expected events as the denominator when the parameter multiplies each row's baseline intensity. The prior below is centered at one. With `by`, each group receives its own independent update with the same prior.
-
-```@example posterior
-relative = only(gamma_posterior(at_risk; shape=2, rate=2, offset=:expected))
-@assert relative.offset ≈ 98 * 0.04
-@assert relative.mean ≈ 6 / (2 + 98 * 0.04)
-gamma_posterior(at_risk; shape=2, rate=2, offset=:expected, by=:group, level=0.90)
-```
-
-The baseline is treated as fixed. An event under a zero baseline is impossible for any finite multiplier. Check the assumption lookup if this occurs. A group with neither events nor expected events retains its prior.
-
-## Model probabilities with partial pooling
-
-For a binary interval outcome, an annual probability `q` implies survival `(1-q)^t` over `t` exposure years. Deaths and survivors share the study cutoff. This likelihood uses the event indicator within the window. Use intensity rows if you want to model event timing. For informative competing exits, model their dependence explicitly.
-
-```@example posterior
-binary = exposure_table(Study(basis, AnnualProbability(); study_end=Date(2024, 9, 30)), census)
-@assert all(r -> r.until == Date(2024, 10, 1), binary)
-p = 1 - (1 - 0.04)^(274 / 366)
-@assert study_loglikelihood(0.04, binary) ≈ 4 * log(p) + 96 * log1p(-p)
-study_loglikelihood(r -> r.group == 1 ? 0.04 : 0.03, binary)
-```
-
-With Turing, estimate a shared center and spread across group log odds. Compute the exposure table once, outside the model. The function supplied to [`study_loglikelihood`](@ref) returns each row's annual probability. [DynamicPPL's likelihood accumulator](https://turinglang.org/DynamicPPL.jl/stable/api/) keeps the likelihood separate from the prior.
-
-```julia
-using Turing
-@model function pooled_probability(rows, n_groups)
-    center ~ Normal(-3, 1)
-    spread ~ Exponential(0.5)
-    z ~ filldist(Normal(), n_groups)
-    annual_q = @. inv(1 + exp(-(center + spread * z)))
-    ll = study_loglikelihood(rows) do row
-        annual_q[row.group]
-    end
-    Turing.@addlogprob! (; loglikelihood=ll)
-    return annual_q
-end
-```
-
-The [runnable example](https://github.com/JuliaActuary/ExperienceAnalysis.jl/tree/master/examples/turing) includes both the common intensity and partially pooled models. From the repository root with a current Julia release, run the following commands.
-
-```sh
-julia --project=examples/turing -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate()'
-julia --project=examples/turing examples/turing/checks.jl
-julia --project=examples/turing examples/turing/study.jl
-```
-
-The checks compare likelihoods and derivatives against analytical values. The sampler example runs one chain for illustration. For an assumption study, examine multiple chains, convergence diagnostics, and posterior predictive checks by group and observation window.
+**Partial pooling.** To estimate how much the groups differ using the data, continue to [Partial pooling with Turing](turing.md). Keep the individual rows for covariates and binary observation windows. A Gamma intensity update requires unweighted `EventIntensity()` observations. For annual probabilities use [`study_loglikelihood`](@ref) with `AnnualProbability()` rows.

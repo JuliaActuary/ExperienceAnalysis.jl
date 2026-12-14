@@ -37,3 +37,9 @@ result = only(experience_summary(rows; confidence=0.95, credibility=BuhlmannStra
 @assert result.credibility == 0.5 && result.adjusted_rate ≈ 0.04
 result
 ```
+
+Here the observed rate is 0.03 and the baseline rate is 0.05. At 50% credibility the adjusted rate is 0.04. For a different approach to blending data with prior information, see the [Bayesian tutorial](bayesian.md).
+
+## Confidence or credible intervals?
+
+The Poisson confidence interval above describes a procedure with a specified long-run coverage under repeated samples. A Bayesian credible interval assigns posterior probability to a range of parameter values conditional on the data, prior and model. For uncertainty about a future count, simulate new outcomes as in the [Turing tutorial](turing.md).

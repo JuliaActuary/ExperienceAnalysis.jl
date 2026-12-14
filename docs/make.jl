@@ -5,10 +5,14 @@ makedocs(;
     format=Documenter.HTML(; canonical="https://docs.juliaactuary.org/ExperienceAnalysis/stable/"),
     pages=[
         "Overview" => "index.md",
+        "Tutorials" => [
+            "Basic mortality study" => "basic.md",
+            "Bayesian mortality study" => "bayesian.md",
+            "Partial pooling with Turing" => "turing.md",
+        ],
         "Exposure conventions" => "intervals.md",
-        "Migrating from 2.x" => "migration.md",
         "Statistical assumptions" => "statistics.md",
-        "Bayesian studies" => "bayesian.md",
+        "Migrating from 2.x" => "migration.md",
         "API Reference" => "api.md",
     ],
     repo=Documenter.Remotes.GitHub("JuliaActuary", "ExperienceAnalysis.jl"),

@@ -1,5 +1,7 @@
 # Exposure conventions
 
+A `Study` splits each policy into exposure rows. This page explains which dates start a new row, which days are observed, and how days become years.
+
 ## Choose the boundaries
 
 Each schedule specifies dates on which a new interval starts. `refine` uses the union of those dates. It gives the coarsest schedule that respects every input boundary. Reordering, regrouping or repeating inputs produces the same intervals.
@@ -29,6 +31,53 @@ rows
 
 Census and study dates are inclusive. Output intervals are half-open. The date test is `r.from <= date < r.until`, so February 1 belongs to exactly one row. The field `policy_year` always describes the beginning of a row. Include annual anniversaries in the schedule when policy year must be constant throughout a row.
 
+### Calendar boundaries
+
+`Calendar(period)` uses fixed calendar dates. The dates do not depend on the policy.
+
+| Schedule | New interval starts on |
+|---|---|
+| `Calendar(Year(1))` | January 1 |
+| `Calendar(Quarter(1))` | January 1, April 1, July 1 and October 1 |
+| `Calendar(Month(1))` | The first day of each month |
+| `Calendar(Week(1))` | Each Monday |
+
+A policy's first row starts on its issue date, or on the study start if that is later. The next rows start on the calendar dates.
+
+With `Calendar` alone, a row can cross a policy anniversary. The policy below was issued on July 1, 2023. Its second row runs through 2024 and crosses the anniversary on July 1, 2024, but its `policy_year` is 1 because that is the policy year on January 1. Add `Anniversary(Year(1))` with `refine` so that each row has one policy year.
+
+```@example intervals
+yearly = Study(calendar, EventIntensity())
+crossing = exposure(yearly, issue, Date(2024, 12, 31))
+split_rows = exposure(Study(refine(annual, calendar), EventIntensity()), issue, Date(2024, 12, 31))
+@assert getproperty.(crossing, :policy_year) == [1, 1] # hide
+@assert getproperty.(split_rows, :policy_year) == [1, 1, 2] # hide
+(calendar_only=[(r.from, r.policy_year) for r in crossing],
+ with_anniversaries=[(r.from, r.policy_year) for r in split_rows])
+```
+
+## Study dates
+
+`study_start` and `study_end` are the first and last observed days. Both days are included.
+
+- A policy issued before `study_start` enters the study on that date. Its `policy_year` still counts from issue.
+- A policy that ended before `study_start` has no rows.
+- Exposure stops at the end of `study_end`. An event after `study_end` is not counted.
+- A policy that is still in force has `missing` as its end date. It needs a finite `study_end`.
+
+Do not count time before the study start. The data holds only the policies that survived to that date, so that time has no deaths in it.
+
+```@example intervals
+window = Study(annual, EventIntensity(); study_start=Date(2020, 1, 1), study_end=Date(2021, 12, 31))
+entered = exposure(window, Date(2018, 7, 1), missing)
+@assert getproperty.(entered, :from) == [Date(2020), Date(2020, 7, 1), Date(2021, 7, 1)] # hide
+@assert getproperty.(entered, :policy_year) == [2, 3, 4] # hide
+@assert last(entered).until == Date(2022) # hide
+@assert isempty(exposure(window, Date(2018, 7, 1), Date(2019, 5, 1))) # hide
+@assert only(exposure(window, Date(2021, 3, 1), Date(2022, 2, 1); event=true)).actual == 0 # hide
+entered
+```
+
 ## Continuation and partials
 
 `EventIntensity()` counts time through the exit day. `AnnualProbability()` credits the target event through the end of its interval. Both stop at study end. Only an event observed within the study contributes to `actual`. Competing exits stop on the recorded day.
@@ -45,6 +94,24 @@ continued
 - `left_partials=false` drops an interval truncated by study start. A period starting on a boundary or at issue stays.
 - `right_partials=false` drops an interval whose natural end lies after study end for deaths, lapses and survivors alike.
 - No overlap, or exclusion of every interval, returns an empty collection.
+
+## From a census to rows
+
+`exposure_table(study, census; issue, termination, event, expected)` calls `exposure` for each census row and returns all the rows together.
+
+- The census can be any Tables.jl table, such as a DataFrame or a vector of named tuples.
+- `issue` and `termination` name the date columns. The defaults are `:issue_date` and `:end_date`.
+- `event` marks the target event. It is a column of `true` and `false`, or a function of a census row.
+- `expected` gives the annual rate for each row. It is a number, a column name or a function of an output row. The table then has an `expected` column with the expected number of events.
+- Each output row keeps the census columns. The census cannot have columns named `from`, `until`, `policy_year`, `exposure`, `actual`, `expected` or `model`.
+
+```@example intervals
+census = [(issue_date=Date(2023, 7, 1), end_date=Date(2024, 2, 10), status=:death, q=0.02)]
+table_rows = exposure_table(Study(annual, AnnualProbability()), census;
+                            event=r -> r.status == :death, expected=:q)
+@assert only(table_rows).expected == 0.02 # hide
+only(table_rows)
+```
 
 ## What survives a split?
 

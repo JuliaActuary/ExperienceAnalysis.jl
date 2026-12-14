@@ -2,7 +2,8 @@ using Documenter, ExperienceAnalysis
 
 makedocs(;
     modules=[ExperienceAnalysis],
-    format=Documenter.HTML(; canonical="https://docs.juliaactuary.org/ExperienceAnalysis/stable/"),
+    format=Documenter.HTML(; canonical="https://docs.juliaactuary.org/ExperienceAnalysis/stable/",
+                           collapselevel=1),
     pages=[
         "Overview" => "index.md",
         "Tutorials" => [

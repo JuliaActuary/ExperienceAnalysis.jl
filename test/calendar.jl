@@ -144,7 +144,7 @@
     end
 
     @testset "continued_exposure=true" begin
-        # continued_exposure does not extend beyond study end
+        # Continuation stops at the calendar boundary before study end.
         @test fixture_intervals(
             cy,
             Date(2009, 5, 10),
@@ -156,7 +156,7 @@
             (from = Date(2010, 1, 1), to = Date(2010, 12, 31), policy_timestep = nothing),
         ]
 
-        # continued_exposure does extend beyond study end
+        # Study end caps continuation on November 30.
         @test fixture_intervals(
             cy,
             Date(2009, 5, 10),

@@ -11,6 +11,8 @@ Choose the annual input and event convention together. Let `t` be the exposure i
 
 The probability conversion uses a constant force within each row. Under either method, split wherever the assumption changes. Competing exits stop on their recorded dates. The observed `rate` is events divided by exposure years. With partial intervals it need not equal a fitted annual probability.
 
+When lapses compete with deaths, `AnnualProbability()` gives an approximate expected count and binary likelihood. A death receives the rest of the observation window even if the policy might otherwise have lapsed before the window closed. When exit dates are available, use `EventIntensity()` to model the death intensity over actual time at risk. If lapse and mortality depend on shared risk factors, account for them in the model.
+
 ```@example rates
 using Dates, ExperienceAnalysis
 census = [(issue_date=Date(2025), end_date=Date(2025, 3, 31), event=true)]

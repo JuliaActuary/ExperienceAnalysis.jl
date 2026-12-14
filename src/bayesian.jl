@@ -27,7 +27,7 @@ probability models and varying rates.
 Pass model parameters here after building the table once. A row function
 can use covariates and automatic differentiation, including inside Turing.
 """
-function study_loglikelihood(rate, rows)
+function study_loglikelihood(rate::F, rows) where {F}
     total = 0.0
     for row in Tables.namedtupleiterator(rows)
         row.actual in (0, 1) || throw(ArgumentError("expected one binary observation per interval"))

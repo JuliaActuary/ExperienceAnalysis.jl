@@ -60,7 +60,7 @@ function Base.:+(a::ExperienceTotals, b::ExperienceTotals)
                             a.impossible || b.impossible)
 end
 
-function _contribution(row, weight)
+function _contribution(row, weight::W) where {W}
     w = isnothing(weight) ? 1.0 : _nonnegative(_lookup(row, weight), "weight")
     actual = _column(row, :actual)
     actual isa Integer && actual >= 0 || throw(ArgumentError("actual must be a nonnegative count"))
@@ -80,7 +80,7 @@ Reduce a batch to additive totals. Use `+` to pool disjoint batches of the
 same study in the same units, then call `experience_summary` or, for
 unweighted intensity data, `gamma_posterior`. An empty batch is the identity.
 """
-function experience_totals(rows; weight=nothing)
+function experience_totals(rows; weight::W=nothing) where {W}
     total = zero(ExperienceTotals)
     for row in Tables.namedtupleiterator(rows)
         total += _contribution(row, weight)

@@ -17,7 +17,7 @@ _logsurvival(q, years) = years * log1p(-q)
 _expected(::AnnualProbability, q, years) = -expm1(_logsurvival(q, years))
 _expected(::EventIntensity, m, years) = m * years
 
-function _study_rows(study, row, issue, termination, event, expected)
+function _study_rows(study, row, issue, termination, event::E, expected::X) where {E,X}
     for name in (:from, :until, :policy_year, :exposure, :actual, :expected, :model)
         name in propertynames(row) && throw(ArgumentError("rename reserved census column $name"))
     end

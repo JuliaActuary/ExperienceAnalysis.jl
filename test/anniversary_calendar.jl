@@ -48,7 +48,7 @@ pmcm = refine(Anniversary(Month(1)), Calendar(Month(1)))
             (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1)
             (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2)
         ]
-        # with continued exposure, goes beyond study end
+        # Study end caps the event interval after late entry.
         @test fixture_intervals(
             pycy,
             Date(2020, 1, 2),
@@ -132,7 +132,7 @@ pmcm = refine(Anniversary(Month(1)), Calendar(Month(1)))
                   (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
                   (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
               ]
-        # with continued exposure, goes beyond study end
+        # Study end caps continuation with either left partial setting.
         @test fixture_intervals(
                   pycy,
                   Date(2020, 1, 2),
@@ -185,7 +185,7 @@ pmcm = refine(Anniversary(Month(1)), Calendar(Month(1)))
                   (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
                   (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
               ]
-        # with continued exposure, goes beyond study end
+        # Continuation stops on December 10, before the calendar boundary.
         @test fixture_intervals(
             pycy,
             Date(2020, 1, 2),
@@ -281,7 +281,7 @@ end
             (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 1),
             (from = Date(2022, 1, 2), to = Date(2022, 1, 2), policy_timestep = 2),
         ]
-        # with continued exposure, goes beyond study end
+        # The calendar year and study end on the same day.
         @test fixture_intervals(
             pycy,
             Date(2021, 1, 2),
@@ -336,7 +336,7 @@ end
             (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 1),
             (from = Date(2022, 1, 2), to = Date(2022, 1, 2), policy_timestep = 2),
         ]
-        # with continued exposure, goes beyond study end
+        # An event on the final study day receives one day in the new policy year.
         @test fixture_intervals(
             pycy,
             Date(2021, 1, 2),

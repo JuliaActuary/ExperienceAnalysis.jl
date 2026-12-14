@@ -20,7 +20,7 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
             (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
             (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
         ]
-        # with continued exposure
+        # A future event is censored. Both sides of the Jan 2 anniversary remain.
         @test exposure(
             pycy,
             Date(2020, 1, 2),
@@ -32,7 +32,8 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
             left_partials = true,
         ) == [
             (from = Date(2020, 1, 10), to = Date(2020, 12, 31), policy_timestep = 1),
-            (from = Date(2021, 1, 1), to = Date(2021, 12, 10), policy_timestep = 1),
+            (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
+            (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
         ]
 
         @test exposure(
@@ -85,7 +86,7 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
               ) ==
               [(from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2)]
     end
-    # with continued exposure, goes beyond study end
+    # Starting exactly on the anniversary leaves no partial on the left.
     @test exposure(
         pycy,
         Date(2020, 1, 2),
@@ -105,7 +106,7 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
         study_end = Date(2021, 12, 10),
         right_partials = true,
         left_partials = false,
-    ) == []
+    ) == [(from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2)]
 
     @testset "study_start < from, left partials do not exist" begin
         @test exposure(

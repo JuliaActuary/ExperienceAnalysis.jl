@@ -663,7 +663,7 @@ end
         ]
     end
     @testset "Month(1) does not clip to month endings" begin
-        exposure(
+        @test exposure(
             pm,
             Date(2022, 1, 31),
             Date(2022, 5, 1);

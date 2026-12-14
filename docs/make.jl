@@ -5,9 +5,11 @@ makedocs(;
     format=Documenter.HTML(; canonical="https://docs.juliaactuary.org/ExperienceAnalysis/stable/"),
     pages=[
         "Overview" => "index.md",
+        "Exposure conventions" => "intervals.md",
+        "Statistical assumptions" => "statistics.md",
         "API Reference" => "api.md",
     ],
-    repo="https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/{commit}{path}#L{line}",
+    repo=Documenter.Remotes.GitHub("JuliaActuary", "ExperienceAnalysis.jl"),
     sitename="ExperienceAnalysis.jl",
     authors="Alec Loudenback"
 )

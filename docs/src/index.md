@@ -1,150 +1,75 @@
 # ExperienceAnalysis.jl
 
-Calculate actuarial exposure periods for experience studies.
+Start with one row per policy spell. Keep each interval for audit, then group the same rows by age, policy year or any combination of characteristics. All examples use named tuples. DataFrames and other Tables.jl sources work with the same functions.
 
-## Quickstart
+## Study mortality
 
-```julia
-using ExperienceAnalysis, Dates
+The first policy ends in death. The second lapses and the third remains in force. Only death is the target event. The rates here are illustrative.
 
-df = DataFrame(
-    policy_id = 1:3,
-    issue_date = [Date(2020,5,10), Date(2020,4,5), Date(2019, 3, 10)],
-    end_date = [Date(2022, 6, 10), Date(2022, 8, 10), Date(2022,12,31)],
-    status = ["claim", "lapse", "inforce"]
-)
+```@example study
+using Dates, ExperienceAnalysis
 
-df.policy_year = exposure.(
-    ExperienceAnalysis.Anniversary(Year(1)),
-    df.issue_date,
-    df.end_date,
-    df.status .== "claim"; # continued exposure
-    study_start = Date(2020, 1, 1),
-    study_end = Date(2022, 12, 31)
-)
-
-df = flatten(df, :policy_year)
+census = [
+    (policy_id=1, issue_date=Date(2025), end_date=Date(2025, 3, 31),
+     status=:death, issue_age=55, face=100_000, q=0.01),
+    (policy_id=2, issue_date=Date(2025), end_date=Date(2025, 6, 30),
+     status=:lapse, issue_age=55, face=150_000, q=0.01),
+    (policy_id=3, issue_date=Date(2024), end_date=missing,
+     status=:active, issue_age=60, face=200_000, q=0.02),
+]
+basis = ExperienceAnalysis.Anniversary(Year(1))
+window = (study_start=Date(2025), study_end=Date(2025, 12, 31))
+rows = exposure_table(basis, census; window..., event=r -> r.status == :death, expected=:q)
+[(id=r.policy_id, years=r.exposure, actual=r.actual, expected=r.expected) for r in rows]
 ```
 
-## Exposure Basis
+The death receives a full year. The lapse contributes 181 days. The active policy enters this study in its second policy year. The source end date stays on the row even when the credited exposure ends later. Use `issue=:issued` and `termination=:exit` to map differently named census columns. Supply a study end for open policies.
 
-There are three options for calculating the exposure basis:
-
-- [`ExperienceAnalysis.Anniversary(period)`](@ref Anniversary) — exposure periods based on the policy issue date
-- [`ExperienceAnalysis.Calendar(period)`](@ref Calendar) — exposure periods aligned to calendar periods (e.g. month or year)
-- [`ExperienceAnalysis.AnniversaryCalendar(pol_period, cal_period)`](@ref AnniversaryCalendar) — splits into the smaller of the calendar or policy anniversary period
-
-Where `period` is a [Period Type from the Dates standard library](https://docs.julialang.org/en/v1/stdlib/Dates/#Period-Types).
-
-### Anniversary
-
-`ExperienceAnalysis.Anniversary(DatePeriod)` gives exposure periods based on the issue date. Exposure intervals fall on anniversaries: `start_date + t * dateperiod`.
-
-```julia-repl
-julia> exposure(
-           ExperienceAnalysis.Anniversary(Year(1)),
-           Date(2020,5,10),
-           Date(2022, 6, 10);
-           study_start = Date(2020, 1, 1),
-           study_end = Date(2022, 12, 31)
-       )
-3-element Vector{@NamedTuple{from::Date, to::Date, policy_timestep::Int64}}:
- (from = Date("2020-05-10"), to = Date("2021-05-09"), policy_timestep = 1)
- (from = Date("2021-05-10"), to = Date("2022-05-09"), policy_timestep = 2)
- (from = Date("2022-05-10"), to = Date("2022-06-10"), policy_timestep = 3)
+```@example study
+@assert rows[1].actual == 1 && rows[1].exposure == 1
+@assert rows[2].exposure ≈ 181 / 365
+@assert rows[3].policy_timestep == 2
+counts = only(experience_summary(rows))
+amounts = only(experience_summary(rows; weight=:face))
+@assert amounts.actual == 100_000
+(counts=counts, amounts=amounts)
 ```
 
-### Calendar
+The portfolio A/E divides total actual by total expected. With face weights, both use benefit amounts. The unweighted event count stays available in `events`. A missing A/E means the denominator was zero or no expected basis was supplied.
 
-`ExperienceAnalysis.Calendar(DatePeriod)` follows calendar periods (e.g. month or year). Quarterly exposures can be created with `Month(3)` — the number of months should divide 12.
+## Group and reconcile
 
-```julia-repl
-julia> exposure(
-           ExperienceAnalysis.Calendar(Year(1)),
-           Date(2020,5,10),
-           Date(2022, 6, 10);
-           study_start = Date(2020, 1, 1),
-           study_end = Date(2022, 12, 31)
-       )
-3-element Vector{@NamedTuple{from::Date, to::Date, policy_timestep::Nothing}}:
- (from = Date("2020-05-10"), to = Date("2020-12-31"), policy_timestep = nothing)
- (from = Date("2021-01-01"), to = Date("2021-12-31"), policy_timestep = nothing)
- (from = Date("2022-01-01"), to = Date("2022-06-10"), policy_timestep = nothing)
+```@example study
+groups = experience_summary(rows; by=(:issue_age, :policy_timestep))
+@assert sum(g -> g.expected, groups) ≈ counts.expected
+@assert sum(g -> g.events, groups) == counts.events
+experience_summary(rows; by=r -> (attained_age=r.issue_age + r.policy_timestep - 1,))
 ```
 
-### AnniversaryCalendar
+The age calculation above assumes annual anniversaries and the issue-age convention in the census. A rate function can look up a select row by issue age and duration. Return an annual input on the chosen basis. For example, this small assumption table distinguishes the first and second year.
 
-`ExperienceAnalysis.AnniversaryCalendar(DatePeriod, DatePeriod)` splits into the smaller of the calendar or policy anniversary period, ensuring each exposure interval falls entirely within a single calendar year.
-
-```julia-repl
-julia> exposure(
-           ExperienceAnalysis.AnniversaryCalendar(Year(1), Year(1)),
-           Date(2020,5,10),
-           Date(2022, 6, 10);
-           study_start = Date(2020, 1, 1),
-           study_end = Date(2022, 12, 31)
-       )
-5-element Vector{@NamedTuple{from::Date, to::Date, policy_timestep::Int64}}:
- (from = Date("2020-05-10"), to = Date("2020-12-31"), policy_timestep = 1)
- (from = Date("2021-01-01"), to = Date("2021-05-09"), policy_timestep = 1)
- (from = Date("2021-05-10"), to = Date("2021-12-31"), policy_timestep = 2)
- (from = Date("2022-01-01"), to = Date("2022-05-09"), policy_timestep = 2)
- (from = Date("2022-05-10"), to = Date("2022-06-10"), policy_timestep = 3)
+```@example study
+rates = Dict((55, 1) => 0.012, (60, 2) => 0.018)
+revised = exposure_table(basis, census; window..., event=r -> r.status == :death,
+                         expected=r -> rates[(r.issue_age, r.policy_timestep)])
+only(experience_summary(revised; confidence=0.95, credibility=LimitedFluctuation()))
 ```
 
-## Parameters
+See [statistical assumptions](statistics.md) before interpreting rates, confidence intervals or credibility weights.
 
-### `from`, `to`, `study_start`, `study_end`
+## Study withdrawals
 
-- `from` — the date the policy was issued
-- `to` — the date the policy was terminated, or the last observed date if still in-force
-- `study_start` — the start of the study period
-- `study_end` — the end of the study period
+For recurring transactions, keep the actual time at risk. Setting `event=nothing` turns off event continuation. Each dated transaction must match exactly one interval for its policy. Grouping includes periods with no activity.
 
-### `continued_exposure`
-
-When doing a decrement study, policies are given a full exposure period in the period of the decrement. Set `continued_exposure = true` for this behavior. Note that `continued_exposure` is a positional argument (not keyword) so it supports broadcasting.
-
-```julia-repl
-julia> exposure(
-           ExperienceAnalysis.AnniversaryCalendar(Year(1), Year(1)),
-           Date(2020,5,10),
-           Date(2022, 6, 10),
-           true;
-           study_start = Date(2020, 1, 1),
-           study_end = Date(2022, 9, 30)
-       )
-5-element Vector{@NamedTuple{from::Date, to::Date, policy_timestep::Int64}}:
- (from = Date("2020-05-10"), to = Date("2020-12-31"), policy_timestep = 1)
- (from = Date("2021-01-01"), to = Date("2021-05-09"), policy_timestep = 1)
- (from = Date("2021-05-10"), to = Date("2021-12-31"), policy_timestep = 2)
- (from = Date("2022-01-01"), to = Date("2022-05-09"), policy_timestep = 2)
- (from = Date("2022-05-10"), to = Date("2022-12-31"), policy_timestep = 3)
+```@example study
+at_risk = exposure_table(basis, census; window..., event=nothing)
+withdrawals = [
+    (policy_id=2, date=Date(2025, 1, 2), amount=200.0),
+    (policy_id=2, date=Date(2025, 6, 30), amount=300.0),
+]
+activity = only(transaction_summary(at_risk, withdrawals))
+@assert activity.amount == 500 && activity.utilization == 1/3
+activity
 ```
 
-### `left_partials` and `right_partials`
-
-Assumptions like lapse rates can have uneven distributions within policy years, so you may want to exclude partial exposure periods. Set `left_partials = false` and/or `right_partials = false` to remove partial exposures at the study boundaries.
-
-```julia-repl
-julia> exposure(
-           ExperienceAnalysis.Anniversary(Year(1)),
-           Date(2019,5,10),
-           Date(2022, 6, 10);
-           study_start = Date(2020, 1, 1),
-           study_end = Date(2021, 12, 31),
-           left_partials = false,
-           right_partials = false
-       )
-2-element Vector{@NamedTuple{from::Date, to::Date, policy_timestep::Int64}}:
- (from = Date("2020-05-10"), to = Date("2021-05-09"), policy_timestep = 2)
- (from = Date("2021-05-10"), to = Date("2021-12-31"), policy_timestep = 3)
-```
-
-## References
-
-- [Experience Study Calculations](https://www.soa.org/globalassets/assets/files/research/experience-study-calculations.pdf) by the Society of Actuaries
-
-## Related Packages
-
-- [actxps](https://github.com/mattheaphy/actxps/), an R package
+Frequency is transactions per exposure year. Utilization is the share of intervals with at least one transaction. It depends on the interval length. Overlapping intervals for one policy are rejected. To discard transactions outside the exposure rows explicitly, use `unmatched=:ignore`.

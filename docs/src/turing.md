@@ -115,3 +115,5 @@ end
 In this run, the central 95% predictive ranges were 0–8 deaths for group 1 and 0–4 for group 2. Both include the two observed deaths. Unusual counts can signal a poor fit. With so few events, this check alone cannot establish that the model is adequate. Try changing the spread prior and repeating the fit.
 
 To run the two fits together from the repository root, use `julia --project=examples/turing examples/turing/study.jl`. The separate checks compare likelihoods and derivatives with analytical values and verify that summaries use all chains.
+
+Next, [Model each policy from issue](inception.md) fits mortality and lapse hazards from issue for every policy in one model.

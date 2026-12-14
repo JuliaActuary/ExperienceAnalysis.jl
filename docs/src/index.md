@@ -9,6 +9,7 @@ ExperienceAnalysis.jl turns policy histories into exposure intervals. Use them t
 | Calculate a mortality A/E and check every row | [Basic tutorial](basic.md) |
 | Estimate an intensity and an A/E multiplier with credible intervals | [Bayesian tutorial](bayesian.md) |
 | Share information across groups and summarize posterior draws | [Partial pooling with Turing](turing.md) |
+| Fit mortality and lapse hazards from issue and project a new policy | [Model each policy from issue](inception.md) |
 | Update code written for 2.x | [Migration guide](migration.md) |
 
 ## Set up Julia
@@ -23,7 +24,7 @@ using Dates, ExperienceAnalysis
 pkgversion(ExperienceAnalysis)
 ```
 
-For a registered 3.x release, use `Pkg.add(name="ExperienceAnalysis", version="3")` in your project instead of developing the checkout. Check that `pkgversion(ExperienceAnalysis)` reports 3.x. The basic and Bayesian tutorials require only the package and Julia's standard library. The optional [Turing tutorial](turing.md) has its own project.
+For a registered 3.x release, use `Pkg.add(name="ExperienceAnalysis", version="3")` in your project instead of developing the checkout. Check that `pkgversion(ExperienceAnalysis)` reports 3.x. The basic and Bayesian tutorials require only the package and Julia's standard library. The optional [Turing tutorial](turing.md) and [model from issue](inception.md) share their own project.
 
 ## Choose what you observe
 

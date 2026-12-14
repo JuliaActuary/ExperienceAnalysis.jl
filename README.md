@@ -14,6 +14,7 @@ Start with the [Julia setup guide](docs/src/index.md). The tutorials use small d
 1. [Basic mortality study](docs/src/basic.md) walks through a death, a lapse and an open policy. Reconcile A/E by count and amount, group by duration and match withdrawals.
 2. [Bayesian mortality study](docs/src/bayesian.md) estimates an intensity, predicts a one-year probability and fits a multiplier on expected claims without a sampler.
 3. [Partial pooling with Turing](docs/src/turing.md) compares a sampled estimate with the exact posterior and estimates annual probabilities for two groups.
+4. [Model each policy from issue](docs/src/inception.md) fits mortality and lapse hazards by attained age and policy year in one Bayesian model, then projects a new policy with credible intervals.
 
 ## A mortality study
 

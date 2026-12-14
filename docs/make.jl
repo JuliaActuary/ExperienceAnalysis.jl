@@ -9,6 +9,7 @@ makedocs(;
             "Basic mortality study" => "basic.md",
             "Bayesian mortality study" => "bayesian.md",
             "Partial pooling with Turing" => "turing.md",
+            "Model each policy from issue" => "inception.md",
         ],
         "Exposure conventions" => "intervals.md",
         "Statistical assumptions" => "statistics.md",

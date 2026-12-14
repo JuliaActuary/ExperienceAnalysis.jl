@@ -1,6 +1,6 @@
 # ExperienceAnalysis.jl
 
-[![CI](https://github.com/JuliaActuary/ExperienceAnalysis.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/JuliaActuary/ExperienceAnalysis.jl/actions/workflows/CI.yml)
+[![CI](https://github.com/JuliaActuary/ExperienceAnalysis.jl/actions/workflows/ci.yml/badge.svg)](https://github.com/JuliaActuary/ExperienceAnalysis.jl/actions/workflows/CI.yml)
 [![Coverage](https://codecov.io/gh/JuliaActuary/ExperienceAnalysis.jl/branch/master/graph/badge.svg)](https://codecov.io/gh/JuliaActuary/ExperienceAnalysis.jl)
 [![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://docs.juliaactuary.org/ExperienceAnalysis/stable/)
 [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://docs.juliaactuary.org/ExperienceAnalysis/dev/)
@@ -35,7 +35,11 @@ The target death receives the full policy year. To use time through the death da
 |---|---|
 | Group by policy year | `experience_summary(rows; by=:policy_timestep)` |
 | Add Poisson intervals and credibility | `experience_summary(rows; confidence=0.95, credibility=LimitedFluctuation())` |
+| Estimate a Bayesian intensity | `gamma_posterior(intensity_rows; shape=2, rate=50)` |
+| Fit a custom model | `study_loglikelihood(r -> q[r.group], rows)` |
 | Convert inclusive dates to years | `exposure_fraction(Date(2025), Date(2025, 3, 31))` |
 | Analyze withdrawals | `transaction_summary(at_risk_rows, withdrawals)` |
 
 See the [study guide](docs/src/index.md), [exposure conventions](docs/src/intervals.md) and [statistical assumptions](docs/src/statistics.md). The [simulation test](test/experience_machine.jl) compares observed and expected events over a leap cycle.
+
+The [Bayesian guide](docs/src/bayesian.md) covers annual intensities, A/E multipliers, and partial pooling. The [Turing example](examples/turing/study.jl) has its own environment. Ordinary studies and conjugate updates do not load a sampler.

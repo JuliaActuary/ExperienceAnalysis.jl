@@ -56,6 +56,7 @@ only(experience_summary(revised; confidence=0.95, credibility=LimitedFluctuation
 ```
 
 See [statistical assumptions](statistics.md) before interpreting rates, confidence intervals or credibility weights.
+For posterior estimates and partial pooling across groups, see [Bayesian studies](bayesian.md).
 
 ## Study withdrawals
 

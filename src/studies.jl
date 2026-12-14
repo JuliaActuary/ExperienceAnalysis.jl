@@ -41,7 +41,7 @@ end
 
 function _study_rows(basis, row, issue, termination, event, expected, rate_basis,
                      fraction, study_end, options)
-    for name in (:from, :to, :policy_timestep, :exposure, :actual, :expected)
+    for name in (:from, :to, :policy_timestep, :exposure, :actual, :expected, :rate_basis)
         name in propertynames(row) && throw(ArgumentError("rename reserved census column $name"))
     end
     start = _column(row, issue)
@@ -68,7 +68,7 @@ function _study_rows(basis, row, issue, termination, event, expected, rate_basis
             _nonnegative(fraction(detail), "exposure fraction")
         end
         years > 0 || throw(DomainError(years, "a retained interval needs positive exposure"))
-        result = merge(detail, (exposure=years, actual=Int(observed)))
+        result = merge(detail, (exposure=years, actual=Int(observed), rate_basis=rate_basis))
         isnothing(expected) && return result
         return merge(result, (expected=_expected(result, expected, rate_basis),))
     end
@@ -82,7 +82,7 @@ end
 
 Expand a Tables.jl census with one record per policy spell. Return named tuples
 retaining census columns and adding `from`, `to`, `policy_timestep`, `exposure`
-(in years), `actual` (0 or 1), and optionally `expected` (events). These column
+(in years), `actual` (0 or 1), `rate_basis`, and optionally `expected` (events). These column
 names are reserved. An open spell can have a missing end with a finite study end.
 
 `event` is a Boolean column name, a predicate on a census row, or `nothing` for

@@ -5,12 +5,14 @@ import StatsFuns
 import Tables
 
 export exposure, exposure_table, exposure_fraction, experience_summary,
-    LimitedFluctuation, BuhlmannStraub, credibility, transaction_summary
+    LimitedFluctuation, BuhlmannStraub, credibility, transaction_summary,
+    study_loglikelihood, gamma_posterior
 
 include("exposure.jl")
 include("studies.jl")
 include("credibility.jl")
 include("summaries.jl")
+include("bayesian.jl")
 include("transactions.jl")
 
 end

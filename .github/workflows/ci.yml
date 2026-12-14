@@ -42,6 +42,17 @@ jobs:
       - uses: codecov/codecov-action@v4
         with:
           file: lcov.info
+  turing:
+    name: Turing likelihood and gradients
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v2
+      - run: julia --project=examples/turing -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate()'
+      - run: julia --project=examples/turing examples/turing/checks.jl
   docs:
     name: Documentation
     runs-on: ubuntu-latest

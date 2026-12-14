@@ -7,6 +7,7 @@ makedocs(;
         "Overview" => "index.md",
         "Exposure conventions" => "intervals.md",
         "Statistical assumptions" => "statistics.md",
+        "Bayesian studies" => "bayesian.md",
         "API Reference" => "api.md",
     ],
     repo=Documenter.Remotes.GitHub("JuliaActuary", "ExperienceAnalysis.jl"),

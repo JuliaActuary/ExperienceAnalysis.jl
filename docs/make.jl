@@ -13,5 +13,6 @@ makedocs(;
 )
 
 deploydocs(;
-    repo="github.com/JuliaActuary/ExperienceAnalysis.jl"
+    repo="github.com/JuliaActuary/ExperienceAnalysis.jl",
+    push_preview=true
 )

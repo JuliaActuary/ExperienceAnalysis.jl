@@ -32,6 +32,13 @@ Assume a common constant intensity `m`, independent lives and noninformative cen
 
 Use a Gamma prior with **shape 2 and rate 50**. Its mean is `2 / 50 = 0.04`. The rate contributes the equivalent of 50 exposure years to this update. These are illustrative assumptions. Choose the strength from information independent of the study to avoid counting the same experience twice.
 
+!!! tip "Why use a Gamma posterior?"
+    For a constant intensity, a Gamma prior gives a Gamma posterior. The update is exact: add the deaths to the shape and the years at risk to the rate. It needs no sampler and no convergence checks. The result is a full distribution, so it gives credible intervals and predictive probabilities as well as a point estimate.
+
+    The posterior mean is a weighted average of the prior mean and the crude rate. Here it is `(50 / 148) * 0.04 + (98 / 148) * (4 / 98)`, where `148 = 50 + 98`. The weight on the study, `98 / 148`, grows with the years at risk, like a credibility factor.
+
+    Separate groups still have exact updates, as section 5 shows. There is no exact update when a model links the intensities, for example a mortality curve across ages or groups that share information through a common prior. Then sample the posterior with MCMC instead, as in the [Turing tutorial](turing.md) and the [Bayesian Mortality Modeling](https://modernfinancialmodeling.com/bayesian-mortality) chapter of *Modern Financial Modeling*.
+
 ```@example posterior
 post = only(gamma_posterior(at_risk; shape=2, rate=50, level=0.95))
 @assert post.shape == 2 + observed.events

@@ -4,10 +4,10 @@
 
 ## 1. Load the example
 
-Start in the repository root of the 3.x checkout. The separate example environment specifies Turing 0.49. Use a current Julia release for this optional example. Run these commands in a terminal.
+Start in the repository root of the 3.x checkout. The separate example environment specifies Turing 0.49 and loads ExperienceAnalysis from this checkout. It needs Julia 1.11 or later. Run these commands in a terminal.
 
 ```sh
-julia --project=examples/turing -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate()'
+julia --project=examples/turing -e 'using Pkg; Pkg.instantiate()'
 julia --project=examples/turing examples/turing/checks.jl
 julia --project=examples/turing
 ```

@@ -26,7 +26,15 @@ only(experience_summary(central))
 
 `AnnualProbability()` ends a target event's exposure at the end of its row and never later than the study end. Industry studies use a different rule. The SOA's [Experience Study Calculations](https://www.soa.org/globalassets/assets/files/research/experience-study-calculations.pdf) (sections 4.3 and 17.6.4) and the SOA's [ILEC 2009–13 data description](https://www.soa.org/globalassets/assets/files/research/exp-study/2009-13-indiv-life-ins-mort-exp-data-description.pdf) (section 4.1, "Balducci Method") continue a death's exposure to the next policy anniversary, even past December 31 or the study end. Expected deaths are then `q * exposure`.
 
-Exposure differs only for an event in a row that ends before the next anniversary. Expected events differ on every row shorter than a year, because the SOA and ILEC rule multiplies `q` by the exposure. In the SOA's section 4.3.1 example, life E turned 65 on October 30, 2009 and died on December 27, 2013, four days before the study ended. The SOA gives its last year of age 365 days of exposure. This package stops at the study end and gives 63 days:
+Exposure differs only for an event in a row that ends before the next anniversary. Expected events differ on every row shorter than a year, because the SOA and ILEC rule multiplies `q` by the exposure.
+
+```@setup rates
+include(pkgdir(ExperienceAnalysis, "docs", "figures.jl"))
+```
+
+### One life near the study end
+
+The SOA's section 4.3.1 follows life E, who turned 65 on October 30, 2009 and died on December 27, 2013, four days before the study ended.
 
 ```@example rates
 study = Study(Anniversary(Year(1)), AnnualProbability(); study_start=Date(2010),
@@ -36,46 +44,66 @@ life_e = exposure(study, Date(2009, 10, 30), Date(2013, 12, 27); event=true)
 last(life_e)
 ```
 
-Each rule gives the right expected events under its own assumption about when events happen within a policy year. This package's rule is exact when the force of decrement is constant within the year. The SOA and ILEC rule is exact under the Balducci assumption, a force that falls during the year. The code below computes A/E exactly for one life, for an annual rate `q` and a policy year cut at its midpoint, under four assumptions about the timing.
+```@example rates
+timeline_figure(life_e; birthday=Date(2009, 10, 30), study_start=Date(2010), # hide
+                study_end=Date(2013, 12, 31), death=Date(2013, 12, 27), # hide
+                soa_until=Date(2014, 10, 30)) # hide
+```
+
+The rows before the death year match the SOA's table. In the death year, this package stops at the study end and counts 63 days. The SOA counts 365 days, to the next birthday on October 30, 2014.
+
+### Which rule gives the right A/E?
+
+It depends on when deaths happen within the policy year. This package's rule is exact when the force of mortality is constant within the year. The SOA and ILEC rule is exact under the Balducci assumption, a force that falls during the year. Adult mortality usually rises during the year, so neither assumption is exactly true.
+
+The code below computes A/E exactly for one life with an annual rate `q = 0.3`, under four assumptions about the timing of deaths. It looks at three ways a study can cut a policy year:
+
+- **Cut by study start.** The study starts halfway through the policy year, so the life is observed only in the second half.
+- **Cut by study end.** The study ends halfway through the policy year, so the life is observed only in the first half.
+- **Split into two rows.** The whole policy year is in the study, split at its midpoint, as `Calendar(Year(1))` splits a policy year at January 1.
 
 ```@example rates
-# Survival to fraction t of a policy year with annual rate q.
+# Survival to time t, a fraction of the policy year, when the annual rate is q.
+# Under `clustered`, over half the year's deaths fall in its first month.
 timing = (constant = (q, t) -> (1 - q)^t,
           balducci = (q, t) -> (1 - q) / (1 - (1 - t) * q),
           uniform = (q, t) -> 1 - t * q,
-          clustered = (q, t) -> 1 - q * t^(1 / 4))  # over half of a year's events in its first month
+          clustered = (q, t) -> 1 - q * t^(1 / 4))
 
-# Actual over expected for one life, with the year cut at fraction c. Each pair
-# is (this package, SOA and ILEC).
-function ae(S, q, c)
-    start = 1 - S(q, 1) / S(q, c)            # alive at c, observed to the anniversary
-    stop = 1 - S(q, c)                       # alive at the anniversary, observed to c
-    both_parts = 1 - (1 - q)^c + S(q, c) * (1 - (1 - q)^(1 - c))
-    return (cut_by_study_start=(start / (1 - (1 - q)^(1 - c)), start / (q * (1 - c))),
-            cut_by_study_end=(stop / (1 - (1 - q)^c), stop / (q * (c * S(q, c) + 1 - S(q, c)))),
-            whole_year_in_two_rows=(q / both_parts, 1.0))
+# One life alive at time a and observed until time b: actual deaths, then the
+# expected deaths under this package's rule and under the SOA and ILEC rule.
+function row(S, q, a, b)
+    dies = 1 - S(q, b) / S(q, a)
+    package = 1 - (1 - q)^(b - a)                      # exposure ends at b
+    soa = q * ((b - a) * (1 - dies) + (1 - a) * dies)  # a death is exposed to the anniversary
+    return [dies, package, soa]
 end
-@assert all(r -> all(x -> abs(x - 1) < 0.0051, Iterators.flatten(r)), (ae(timing[k], 0.01, 0.5) for k in (:constant, :balducci, :uniform))) # hide
-@assert round.(ae(timing.constant, 0.3, 0.5).cut_by_study_start; digits=3) == (1.0, 1.089) # hide
-@assert round.(ae(timing.constant, 0.3, 0.5).cut_by_study_end; digits=3) == (1.0, 0.936) # hide
-@assert round.(ae(timing.balducci, 0.3, 0.5).cut_by_study_start; digits=3) == (0.918, 1.0) # hide
-@assert round.(ae(timing.balducci, 0.3, 0.5).cut_by_study_end; digits=3) == (1.08, 1.0) # hide
-@assert round.(ae(timing.uniform, 0.3, 0.5).cut_by_study_start; digits=3) == (1.08, 1.176) # hide
-@assert round.(ae(timing.uniform, 0.3, 0.5).cut_by_study_end; digits=3) == (0.918, 0.87) # hide
-@assert round.(ae(timing.clustered, 0.3, 0.5).cut_by_study_start; digits=3) == (0.391, 0.426) # hide
-@assert round.(ae(timing.clustered, 0.3, 0.5).cut_by_study_end; digits=3) == (1.544, 1.343) # hide
-@assert round.(map(S -> first(ae(S, 0.3, 0.5).whole_year_in_two_rows), values(timing)); digits=3) == (1.0, 1.007, 0.993, 1.051) # hide
-@assert round.(ae(timing.clustered, 0.01, 0.5).cut_by_study_start; digits=2) == (0.32, 0.32) # hide
-ae(timing.uniform, 0.3, 0.5)
+ae(x) = (x[1] / x[2], x[1] / x[3])  # (this package, SOA and ILEC)
+
+cases(S, q) = (cut_by_study_start=ae(row(S, q, 0.5, 1)),
+               cut_by_study_end=ae(row(S, q, 0, 0.5)),
+               split_at_midyear=ae(row(S, q, 0, 0.5) + S(q, 0.5) * row(S, q, 0.5, 1)))
+results = map(S -> cases(S, 0.3), timing)
+@assert all(k -> all(x -> abs(x - 1) < 0.0051, Iterators.flatten(cases(timing[k], 0.01))), (:constant, :balducci, :uniform)) # hide
+@assert map(r -> map(p -> round.(p; digits=3), Tuple(r)), results) == (constant=((1.0, 1.089), (1.0, 0.936), (1.0, 1.0)), balducci=((0.918, 1.0), (1.08, 1.0), (1.007, 1.0)), uniform=((1.08, 1.176), (0.918, 0.87), (0.993, 1.0)), clustered=((0.391, 0.426), (1.544, 1.343), (1.051, 1.0))) # hide
+@assert round.(cases(timing.clustered, 0.01).cut_by_study_start; digits=2) == (0.32, 0.32) # hide
+ae_figure(results) # hide
 ```
 
-The table shows A/E at `q = 0.3`, as this package / SOA and ILEC.
+Read the chart one row at a time. A marker on the line at 1 means the rule gives the right expected deaths.
 
-| Timing of events within the year | Year cut by the study start | Year cut by the study end | Whole year split into two rows |
+- **Constant force:** the circles are on the line. This package's rule is exact.
+- **Falling force:** the diamonds are on the line. The SOA and ILEC rule is exact.
+- **Rising force:** neither rule is exact for a partial year.
+- **Split into two rows:** the diamonds are always on the line. When a whole policy year is in the study, the SOA and ILEC rule gives it the right expected deaths whatever the timing.
+
+The same values, as this package / SOA and ILEC:
+
+| Timing of deaths within the year | Cut by study start | Cut by study end | Split into two rows |
 |---|---|---|---|
 | Constant force | 1.000 / 1.089 | 1.000 / 0.936 | 1.000 / 1.000 |
-| Balducci: force falls during the year | 0.918 / 1.000 | 1.080 / 1.000 | 1.007 / 1.000 |
-| Uniform deaths: force rises during the year | 1.080 / 1.176 | 0.918 / 0.870 | 0.993 / 1.000 |
+| Falling force (Balducci) | 0.918 / 1.000 | 1.080 / 1.000 | 1.007 / 1.000 |
+| Rising force (uniform deaths) | 1.080 / 1.176 | 0.918 / 0.870 | 0.993 / 1.000 |
 | Clustered after the anniversary | 0.391 / 0.426 | 1.544 / 1.343 | 1.051 / 1.000 |
 
 - **Low rates.** At `q = 0.01`, the first three timings give A/E within 0.5% of 1 under both rules. For mortality the choice of rule matters little.
@@ -83,7 +111,39 @@ The table shows A/E at `q = 0.3`, as this package / SOA and ILEC.
 - **Calendar splits.** `Calendar(Year(1))` cuts every policy year at January 1. The SOA and ILEC rule still gives the whole policy year the right expected events. This package's rule does so only when the force is constant.
 - **Clustered events.** Lapses at the end of a level premium term are an example. Neither rule is reliable for a partial year, at any rate: with `q = 0.01` the A/E is about 0.32 in a year cut by the study start under both rules. Use `EventIntensity()` with a finer schedule, such as `Anniversary(Month(1))`, and a rate for each part of the year.
 
-This package keeps its rule because it gives an exact likelihood for each row under a constant force. [`study_loglikelihood`](@ref) and the Bayesian tutorials rely on it. It does not reproduce SOA or ILEC exposure for an event in a row that ends before the next anniversary.
+### Very few lives
+
+A constant force has one weak point, which the SOA's section 6.2 points out. Take one life whose policy year is split at January 1 and who dies near the end of that year. Find the rate that makes the outcome most likely:
+
+```@example rates
+one_life = [(issue_date=Date(2023, 7, 2), end_date=Date(2024, 6, 30), event=true)]
+split_rows = exposure_table(Study(Split(Anniversary(Year(1)), Calendar(Year(1))),
+                                  AnnualProbability()), one_life)
+year_rows = exposure_table(Study(Anniversary(Year(1)), AnnualProbability()), one_life)
+qs = 0:0.001:1
+best(rows) = qs[argmax([study_loglikelihood(q, rows) for q in qs])]
+@assert getproperty.(split_rows, :exposure) == [0.5, 0.5] # hide
+@assert best(split_rows) == 0.75 && best(year_rows) == 1 # hide
+(split_at_january_1=best(split_rows), anniversaries_only=best(year_rows))
+```
+
+Both split rows have half a year of exposure. The SOA and ILEC rule divides one death by one year of exposure and gives `q = 1`. This package fits one constant force to both rows: surviving the first half and dying in the second is most likely at `q = 0.75`. With `Anniversary(Year(1))` rows only, both rules give `q = 1`. The difference shrinks as the number of lives grows. It matters for cells with very few lives, such as the oldest ages.
+
+### Why a constant force
+
+This package keeps its rule because it gives an exact likelihood for each row under a constant force. [`study_loglikelihood`](@ref) and the Bayesian tutorials rely on it. The actuarial literature supports this choice:
+
+- Richards and Macdonald (2025), Appendix B, list likelihoods for a one-year probability when a life is observed for part of a year. Their constant hazard form, `t(1 - d) log(1 - q) + d log(1 - (1 - q)^t)`, is the one this package uses. They say the Balducci assumption "is based on flawed reasoning" (citing Hoem, 1984) and "should never be used in real work".
+- Macdonald and Richards (2025), section 2.6.1, call a constant hazard "mathematically the simplest" of the usual assumptions, "fully consistent with the Poisson model, and also consistent with modelling individual lifetimes".
+- The SOA's Experience Study Calculations notes that the Balducci assumption implies rates that fall during the year, while actual rates generally rise (section 4.2). Its fractional rate method (section 6) exposes a death "to the end of the fractional period, not to the end of the year", as this package does. Section 17.6.3 adds that with constant rates, "the days exposed start no earlier than the start date of the study and end no later than the end date of the study."
+
+This package does not reproduce SOA or ILEC exposure for an event in a row that ends before the next anniversary.
+
+References:
+
+- Hoem, J. M. (1984). [A flaw in actuarial exposed-to-risk theory](https://doi.org/10.1080/03461238.1984.10413766). *Scandinavian Actuarial Journal* 1984(3), 187–194.
+- Macdonald, A. S. and Richards, S. J. (2025). [On contemporary mortality models for actuarial use II: principles](https://doi.org/10.1017/S1357321725000133). *British Actuarial Journal* 30, e19.
+- Richards, S. J. and Macdonald, A. S. (2025). [On contemporary mortality models for actuarial use I: practice](https://doi.org/10.1017/S1357321725000121). *British Actuarial Journal* 30, e18.
 
 ## Confidence intervals
 

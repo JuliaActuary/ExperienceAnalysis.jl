@@ -80,7 +80,7 @@ entered
 
 ## Continuation and partials
 
-`EventIntensity()` counts time through the exit day. `AnnualProbability()` credits the target event through the end of its interval. Both stop at study end. SOA and ILEC studies instead continue a death to the next anniversary; see [Events in a partial policy year](statistics.md#Events-in-a-partial-policy-year). Only an event observed within the study contributes to `actual`. Competing exits stop on the recorded day.
+`EventIntensity()` counts time through the exit day. `AnnualProbability()` and `IntervalProbability()` credit the target event through the end of its interval. All stop at study end. SOA and ILEC studies instead continue a death to the next anniversary; see [Events in a partial policy year](statistics.md#Events-in-a-partial-policy-year). Only an event observed within the study contributes to `actual`. Competing exits stop on the recorded day.
 
 ```@example intervals
 cutoff = Date(2024, 3, 31)

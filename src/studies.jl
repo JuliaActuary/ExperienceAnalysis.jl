@@ -15,6 +15,7 @@ end
 
 _logsurvival(q, years) = years * log1p(-q)
 _expected(::AnnualProbability, q, years) = -expm1(_logsurvival(q, years))
+_expected(::IntervalProbability, p, years) = p <= 1 ? p : throw(DomainError(p, "expected a probability"))
 _expected(::EventIntensity, m, years) = m * years
 
 function _study_rows(study, row, issue, termination, event::E, expected::X) where {E,X}
@@ -40,10 +41,11 @@ source and retain its columns alongside the exposure fields and optionally
 `expected` events. Those output names are reserved.
 
 `event` is a Boolean column name, a predicate on a census row or `nothing` for
-a study without terminating events. Supply an annual input as a number,
-a column name or a function of the expanded row. `AnnualProbability()`
-converts a probability q to 1 − (1 − q)^exposure. `EventIntensity()`
-multiplies an intensity by exposure. Omit `expected` for observed experience.
+a study without terminating events. Supply `expected` as a number, a column
+name or a function of the expanded row. `AnnualProbability()` converts an
+annual probability q to 1 − (1 − q)^exposure. `IntervalProbability()` uses the
+probability for the row unchanged. `EventIntensity()` multiplies an annual
+intensity by exposure. Omit `expected` for observed experience.
 """
 function exposure_table(study::Study, census; issue::Symbol=:issue_date,
                         termination::Symbol=:end_date, event=:event, expected=nothing)

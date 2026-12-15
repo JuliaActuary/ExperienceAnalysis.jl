@@ -6,6 +6,11 @@ function _logterm(::AnnualProbability, y, t, q)
     return y == 0 ? log_survival : StatsFuns.log1mexp(log_survival)
 end
 
+function _logterm(::IntervalProbability, y, t, p)
+    0 <= p <= 1 || return -Inf
+    return y == 0 ? log1p(-p) : log(p)
+end
+
 function _logterm(::EventIntensity, y, t, m)
     m >= 0 && isfinite(m) || return -Inf
     return y == 0 ? -m * t : y * log(m) - m * t
@@ -14,10 +19,11 @@ end
 """
     study_loglikelihood(rate, rows)
 
-Log likelihood of unweighted `exposure_table` rows for a common annual rate,
+Log likelihood of unweighted `exposure_table` rows for a common rate,
 a rate column name, or a function of each row. The stored `model` selects
 the observation model. For `AnnualProbability()`, observe a Bernoulli outcome with
-probability `1 - (1 - q)^exposure`. For `EventIntensity()`, observe time at risk
+probability `1 - (1 - q)^exposure`. For `IntervalProbability()`, the rate is the
+Bernoulli probability itself. For `EventIntensity()`, observe time at risk
 with log likelihood `actual * log(m) - m * exposure` up to a data-only constant.
 
 For a single intensity, pass unweighted [`experience_totals`](@ref) in place

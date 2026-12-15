@@ -38,7 +38,7 @@ amounts = only(experience_summary(rows; weight=:face))
 @assert amounts.actual == 100_000 && amounts.expected ≈ 5_000
 ```
 
-The target death receives the full policy year here. For time through the death date, use `EventIntensity()` and supply an annual intensity. Both models stop at study end. For a single policy, use `exposure(study, issue, end_date; event=true)`.
+The target death receives the full policy year here. For time through the death date, use `EventIntensity()` and supply an annual intensity. To choose how deaths fall within a year, supply each row's probability with `IntervalProbability()`. Every model stops at study end. For a single policy, use `exposure(study, issue, end_date; event=true)`.
 
 Version 3 requires Julia 1.10 or later. See the [migration guide](docs/src/migration.md) for the new study argument and exclusive interval endpoints.
 
@@ -47,6 +47,7 @@ Version 3 requires Julia 1.10 or later. See the [migration guide](docs/src/migra
 | Group by policy year | `experience_summary(rows; by=:policy_year)` |
 | Add Poisson intervals and credibility | `experience_summary(rows; confidence=0.95, credibility=LimitedFluctuation())` |
 | Estimate a Bayesian intensity | `gamma_posterior(intensity_rows; shape=2, rate=50)` |
+| Use uniform deaths within a year | `Study(basis, IntervalProbability())` with [MortalityTables.jl](docs/src/within_year.md) |
 | Fit a custom model | `study_loglikelihood(r -> q[r.group], rows)` |
 | Split on anniversaries and January 1 | `Split(basis, Calendar(Year(1)))` |
 | Pool batches | `experience_totals(batch1) + experience_totals(batch2)` |

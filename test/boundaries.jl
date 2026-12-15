@@ -8,7 +8,7 @@
         @test only(exposure(p, issue, cutoff)).until == cutoff + Day(1)
         @test only(exposure(p, issue, cutoff; event=true)).until == Date(2026)
         @test last(exposure(p, issue, cutoff + Year(1))).until == cutoff + Year(1) + Day(1)
-        for model in (EventIntensity(), AnnualProbability())
+        for model in (EventIntensity(), AnnualProbability(), IntervalProbability())
             s = Study(schedule, model; study_end=cutoff)
             @test only(exposure(s, issue, later)).until == cutoff + Day(1)
             @test only(exposure(s, issue, cutoff; event=true)).until == cutoff + Day(1)

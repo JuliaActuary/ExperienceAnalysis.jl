@@ -9,6 +9,7 @@ Choose the observation model before building exposure. See [statistical assumpti
 ```@docs
 Study
 AnnualProbability
+IntervalProbability
 EventIntensity
 ```
 

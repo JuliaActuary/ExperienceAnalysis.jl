@@ -25,6 +25,15 @@ include("study.jl")
         ([2, 2] / p - [73, 23] / (1 - p))
 end
 
+@testset "Interval probabilities and AD" begin
+    study = Study(Anniversary(Year(1)), IntervalProbability(); study_end=Date(2024, 9, 30))
+    rows = exposure_table(study, census)
+    deaths = sum(r -> r.actual, rows)
+    ll(p) = study_loglikelihood(p, rows)
+    @test ll(0.02) ≈ deaths * log(0.02) + (length(rows) - deaths) * log1p(-0.02)
+    @test ForwardDiff.derivative(ll, 0.02) ≈ deaths / 0.02 - (length(rows) - deaths) / 0.98
+end
+
 @testset "Tutorial summaries across iterations and chains" begin
     probabilities = reshape([[x, 10x] for x in 0.01:0.01:0.04], 2, 2)
     estimates = group_estimates(probabilities)

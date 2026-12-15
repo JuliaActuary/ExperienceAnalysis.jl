@@ -176,6 +176,19 @@ the next anniversary; the statistical assumptions page compares the two.
 """
 struct AnnualProbability <: ObservationModel end
 
+"""
+    IntervalProbability()
+
+Observe a binary outcome over an interval with the probability of the event
+in that interval, given survival to its start. Exposure and events are the
+same as for [`AnnualProbability`](@ref), but you supply the probability for
+each row's own dates, so you choose how deaths fall within a year. A single
+number applies to every row, whatever its length.
+"""
+struct IntervalProbability <: ObservationModel end
+
+const _BinaryModel = Union{AnnualProbability,IntervalProbability}
+
 """Observe an event count and time at risk through the event day, using an annual intensity."""
 struct EventIntensity <: ObservationModel end
 
@@ -183,7 +196,8 @@ struct EventIntensity <: ObservationModel end
     Study(schedule, model; study_start=typemin(Date), study_end=typemax(Date),
           left_partials=true, right_partials=true, daycount=ActualActualPolicy())
 
-Pair a boundary schedule with `AnnualProbability()` or `EventIntensity()`.
+Pair a boundary schedule with `AnnualProbability()`, `IntervalProbability()`
+or `EventIntensity()`.
 Study dates are inclusive. Disable a partial to exclude intervals whose
 natural boundary lies outside the corresponding end of the study.
 
@@ -216,7 +230,7 @@ Base.broadcastable(s::Study) = Ref(s)
 # Inclusive input dates are converted once at the observation boundary.
 _after(date) = date == typemax(Date) ? date : date + Day(1)
 _until(::EventIntensity, boundary, observed_stop, event) = min(boundary, observed_stop)
-_until(::AnnualProbability, boundary, observed_stop, event) = event ? boundary : min(boundary, observed_stop)
+_until(::_BinaryModel, boundary, observed_stop, event) = event ? boundary : min(boundary, observed_stop)
 
 """
     exposure(study, issue, end_date; event=false)
@@ -225,8 +239,8 @@ Observe one policy spell. `end_date` is the inclusive last observed day or
 `missing` for an open spell with a finite study end. Set `event=true` only
 for the target decrement. Each named tuple has half-open dates `from` and
 `until`, the policy year at entry, exposure years, actual (0 or 1) and model.
-Only the target event under `AnnualProbability()` receives the rest of its
-interval, always capped at study end.
+Only the target event under `AnnualProbability()` or `IntervalProbability()`
+receives the rest of its interval, always capped at study end.
 
 ```jldoctest
 julia> using Dates, ExperienceAnalysis

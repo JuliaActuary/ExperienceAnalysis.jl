@@ -12,7 +12,7 @@ Version 3 requires Julia 1.10 or later. Choose an observation model explicitly, 
 | `Dates.value(r.to - r.from) + 1` | `Dates.value(r.until - r.from)` |
 | `r.policy_timestep` | `r.policy_year` for years, or `policy_step(period, issue, r.from)` for other policy periods |
 
-Choose `AnnualProbability()` to continue target events through the current interval. Choose `EventIntensity()` to stop at the recorded exit date. Identify the target event in either model so that `actual` counts it. The other exits always stop on their recorded date. Study end caps every interval, including continued events. Disabling right partials excludes an incomplete period for every outcome.
+Choose `AnnualProbability()` to continue target events through the current interval. `IntervalProbability()` does the same, but takes the probability for each row in place of an annual probability. Choose `EventIntensity()` to stop at the recorded exit date. Identify the target event in each model so that `actual` counts it. The other exits always stop on their recorded date. Study end caps every interval, including continued events. Disabling right partials excludes an incomplete period for every outcome.
 
 For example, suppose you used `exposure(ExperienceAnalysis.Anniversary(Year(1)), issue, stop, true; study_end=cutoff)` for a death.
 

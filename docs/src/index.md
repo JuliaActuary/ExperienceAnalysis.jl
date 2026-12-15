@@ -8,6 +8,7 @@ ExperienceAnalysis.jl turns policy records into exposure intervals. Use the inte
 |---|---|
 | Calculate a mortality A/E and check every row | [Basic tutorial](basic.md) |
 | Estimate an intensity and an A/E multiplier with credible intervals | [Bayesian tutorial](bayesian.md) |
+| Choose how deaths fall within a year and use a mortality table | [Choose how deaths fall within a year](within_year.md) |
 | Share information across groups and summarize posterior draws | [Partial pooling with Turing](turing.md) |
 | Fit mortality and lapse hazards from issue and project a new policy | [Model each policy from issue](inception.md) |
 | Update code written for 2.x | [Migration guide](migration.md) |
@@ -66,7 +67,7 @@ Policy 1 was issued before the study, so its first row starts on the study start
 | Argument | Meaning | Default |
 |---|---|---|
 | `schedule` | Dates where a new interval starts. See [Schedules](#Schedules). | Required |
-| `model` | `AnnualProbability()` or `EventIntensity()`. See [Choose what you observe](#Choose-what-you-observe). | Required |
+| `model` | `AnnualProbability()`, `IntervalProbability()` or `EventIntensity()`. See [Choose what you observe](#Choose-what-you-observe). | Required |
 | `study_start`, `study_end` | First and last observed day. Both days are included. | No limit |
 | `left_partials`, `right_partials` | Keep intervals that the study start or end cuts short | `true` |
 | `daycount` | How to count the days in a row as years. See [Count days as years](intervals.md#Count-days-as-years). | `ActualActualPolicy()`: actual days in each policy year |
@@ -130,12 +131,13 @@ timed = observed(EventIntensity())
 (binary_years=binary.exposure, days_at_risk=Dates.value(timed.until - timed.from))
 ```
 
-| Question | Model | Annual input for `expected` | Exposure for this death |
+| Question | Model | Input for `expected` | Exposure for this death |
 |---|---|---|---|
-| Did death occur during the interval? | `AnnualProbability()` | Probability `q` | One year |
+| Did death occur during the interval? | `AnnualProbability()` | Annual probability `q` | One year |
+| The same, with your own assumption about when deaths occur in the year | `IntervalProbability()` | Probability `p` for the row | One year |
 | How long was the policy at risk? | `EventIntensity()` | Intensity `m` per year | 90 days |
 
-Both stop at study end. A competing exit, such as a lapse in a mortality study, stops on its recorded day. Use `EventIntensity()` for transactions so that withdrawals after an exit cannot match continued exposure.
+All three stop at study end. A competing exit, such as a lapse in a mortality study, stops on its recorded day. Use `EventIntensity()` for transactions so that withdrawals after an exit cannot match continued exposure.
 
 ## Find details
 

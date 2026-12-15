@@ -47,7 +47,7 @@ struct ExperienceTotals
     exposure::Float64
     actual::Float64
     expected::Union{Nothing,Float64}
-    model::Union{Nothing,AnnualProbability,EventIntensity}
+    model::Union{Nothing,AnnualProbability,IntervalProbability,EventIntensity}
     weighted::Bool
     impossible::Bool
 end
@@ -76,7 +76,7 @@ function _contribution(row, weight::W) where {W}
     years > 0 || throw(DomainError(years, "exposure must be positive"))
     expected = hasproperty(row, :expected) ? w * _nonnegative(row.expected, "expected") : nothing
     model = hasproperty(row, :model) ? row.model : nothing
-    model isa AnnualProbability && actual > 1 && throw(ArgumentError("expected a binary outcome"))
+    model isa _BinaryModel && actual > 1 && throw(ArgumentError("expected a binary outcome"))
     return ExperienceTotals(1, actual, w * years, w * actual, expected, model,
                             !isnothing(weight), actual > 0 && expected == 0)
 end

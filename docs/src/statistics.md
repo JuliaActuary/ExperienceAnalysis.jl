@@ -2,16 +2,17 @@
 
 ## Expected events
 
-Choose the annual input and event convention together. Let `t` be the exposure in years for one row.
+Choose the input and event convention together. Let `t` be the exposure in years for one row.
 
-| Observation model | Annual input | Expected events | Target event exposure |
+| Observation model | Input | Expected events | Target event exposure |
 |---|---|---|---|
-| `AnnualProbability()` | Probability `q` between 0 and 1 | `1 - (1 - q)^t` | Continue through the earlier of interval end and study end. See [Events in a partial policy year](#Events-in-a-partial-policy-year). |
-| `EventIntensity()` | Nonnegative intensity `m` | `m * t` | Through the event day |
+| `AnnualProbability()` | Annual probability `q` between 0 and 1 | `1 - (1 - q)^t` | Continue through the earlier of interval end and study end. See [Events in a partial policy year](#Events-in-a-partial-policy-year). |
+| `IntervalProbability()` | Probability `p` for the row, between 0 and 1 | `p` | The same as `AnnualProbability()` |
+| `EventIntensity()` | Nonnegative annual intensity `m` | `m * t` | Through the event day |
 
-The probability conversion uses a constant force within each row. Under either method, split wherever the assumption changes. Competing exits stop on their recorded dates. The observed `rate` is events divided by exposure years. With partial intervals it need not equal a fitted annual probability.
+`AnnualProbability()` uses a constant force within each row. To use uniform deaths or another assumption, supply the probability for each row with `IntervalProbability()`. [Choose how deaths fall within a year](within_year.md) shows how. With `AnnualProbability()` and `EventIntensity()`, split wherever the rate changes. Competing exits stop on their recorded dates. The observed `rate` is events divided by exposure years. With partial intervals it need not equal a fitted annual probability.
 
-When lapses compete with deaths, `AnnualProbability()` gives an approximate expected count and binary likelihood. A death receives the rest of the observation window even if the policy might otherwise have lapsed before the window closed. When exit dates are available, use `EventIntensity()` to model the death intensity over actual time at risk. If lapse and mortality depend on shared risk factors, account for them in the model.
+When lapses compete with deaths, `AnnualProbability()` and `IntervalProbability()` give an approximate expected count and binary likelihood. A death receives the rest of the observation window even if the policy might otherwise have lapsed before the window closed. When exit dates are available, use `EventIntensity()` to model the death intensity over actual time at risk. If lapse and mortality depend on shared risk factors, account for them in the model.
 
 ```@example rates
 using Dates, ExperienceAnalysis
@@ -24,7 +25,7 @@ only(experience_summary(central))
 
 ## Events in a partial policy year
 
-`AnnualProbability()` ends a target event's exposure at the end of its row and never later than the study end. Industry studies use a different rule. The SOA's [Experience Study Calculations](https://www.soa.org/globalassets/assets/files/research/experience-study-calculations.pdf) (sections 4.3 and 17.6.4) and the SOA's [ILEC 2009–13 data description](https://www.soa.org/globalassets/assets/files/research/exp-study/2009-13-indiv-life-ins-mort-exp-data-description.pdf) (section 4.1, "Balducci Method") continue a death's exposure to the next policy anniversary, even past December 31 or the study end. Expected deaths are then `q * exposure`.
+`AnnualProbability()` and `IntervalProbability()` end a target event's exposure at the end of its row and never later than the study end. Industry studies use a different rule. The SOA's [Experience Study Calculations](https://www.soa.org/globalassets/assets/files/research/experience-study-calculations.pdf) (sections 4.3 and 17.6.4) and the SOA's [ILEC 2009–13 data description](https://www.soa.org/globalassets/assets/files/research/exp-study/2009-13-indiv-life-ins-mort-exp-data-description.pdf) (section 4.1, "Balducci Method") continue a death's exposure to the next policy anniversary, even past December 31 or the study end. Expected deaths are then `q * exposure`.
 
 Exposure differs only for an event in a row that ends before the next anniversary. Expected events differ on every row shorter than a year, because the SOA and ILEC rule multiplies `q` by the exposure.
 
@@ -147,13 +148,13 @@ This package does not reproduce SOA or ILEC exposure for an event in a row that 
 
 ### Why not uniform deaths
 
-Life contingencies usually assume a uniform distribution of deaths (UDD) for fractional ages. Broffitt (1984, page 85) writes that UDD and a constant force "seem generally acceptable", and he derives estimators under both. This package uses a constant force for three reasons.
+Life contingencies usually assume a uniform distribution of deaths (UDD) for fractional ages. Broffitt (1984, page 85) writes that UDD and a constant force "seem generally acceptable", and he derives estimators under both. With `IntervalProbability()` you can use either one, or Balducci: see [Choose how deaths fall within a year](within_year.md). `AnnualProbability()` uses a constant force for three reasons.
 
 - **A row needs only its length.** Under a constant force, the probability of surviving t years is (1 - q)^t wherever those years fall in the year of age. Under UDD, the probability of surviving from x + a to x + b is (1 - bq)/(1 - aq), so it also depends on where the row starts (Broffitt, Table 1). A constant force is the only assumption with this property. It lets the rate change at any row boundary, for example an improvement factor that changes at January 1 in the middle of a policy year. UDD spreads one rate over one whole year, so it has no form for a rate that changes during the year.
 - **One model for both observation types.** `EventIntensity()` has a constant rate in each row. Under a constant force, `AnnualProbability()` describes the same lives with q = 1 - e^(-m), and survivors add the same term to both likelihoods. Events divided by exposure is then the maximum likelihood estimate of m (Gerber, section 11.4; Broffitt, equation 2.6). Under UDD the force at time s in the year is q/(1 - sq). The estimate then has no closed form and "must be solved by iteration" (Broffitt, equation 2.8).
 - **The difference is small for mortality.** If deaths really are uniform, this package's A/E for a partial year is within 0.5% of 1 at q = 0.01, and 1.080 or 0.918 at q = 0.3 (the table above). The force under UDD rises during the year by the factor 1/(1 - q), which is only 1% when q = 0.01. Rates rise much faster with age: in the 2017 CSO super preferred nonsmoker male table, q rises by 3% to 15% from one age to the next between ages 40 and 85. So UDD does not model the rise with age either.
 
-When the timing within a year matters, use shorter rows with a rate for each. Broffitt (page 89) does the same for old ages, where a constant force over the whole year is unreasonable: he splits the year into parts and fits a constant force to each.
+When the force changes within a year in a way that none of these assumptions describes, use shorter rows with a rate for each. Broffitt (page 89) does the same for old ages, where a constant force over the whole year is unreasonable: he splits the year into parts and fits a constant force to each.
 
 In the discussion of Broffitt's paper, Boom (page 139) weighs the two. Broffitt labels UDD "A" and a constant force "C". Boom writes: "A has the advantage that it is the standard basis for approximations in the recommended Part 4 life contingencies text; however, other considerations could make a stronger case for C."
 

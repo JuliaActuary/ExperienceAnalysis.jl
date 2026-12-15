@@ -145,6 +145,18 @@ This package keeps its rule because it gives an exact likelihood for each row un
 
 This package does not reproduce SOA or ILEC exposure for an event in a row that ends before the next anniversary.
 
+### Why not uniform deaths
+
+Life contingencies usually assume a uniform distribution of deaths (UDD) for fractional ages. Broffitt (1984, page 85) writes that UDD and a constant force "seem generally acceptable", and he derives estimators under both. This package uses a constant force for three reasons.
+
+- **A row needs only its length.** Under a constant force, the probability of surviving t years is (1 - q)^t wherever those years fall in the year of age. Under UDD, the probability of surviving from x + a to x + b is (1 - bq)/(1 - aq), so it also depends on where the row starts (Broffitt, Table 1). A constant force is the only assumption with this property. It lets the rate change at any row boundary, for example an improvement factor that changes at January 1 in the middle of a policy year. UDD spreads one rate over one whole year, so it has no form for a rate that changes during the year.
+- **One model for both observation types.** `EventIntensity()` has a constant rate in each row. Under a constant force, `AnnualProbability()` describes the same lives with q = 1 - e^(-m), and survivors add the same term to both likelihoods. Events divided by exposure is then the maximum likelihood estimate of m (Gerber, section 11.4; Broffitt, equation 2.6). Under UDD the force at time s in the year is q/(1 - sq). The estimate then has no closed form and "must be solved by iteration" (Broffitt, equation 2.8).
+- **The difference is small for mortality.** If deaths really are uniform, this package's A/E for a partial year is within 0.5% of 1 at q = 0.01, and 1.080 or 0.918 at q = 0.3 (the table above). The force under UDD rises during the year by the factor 1/(1 - q), which is only 1% when q = 0.01. Rates rise much faster with age: in the 2017 CSO super preferred nonsmoker male table, q rises by 3% to 15% from one age to the next between ages 40 and 85. So UDD does not model the rise with age either.
+
+When the timing within a year matters, use shorter rows with a rate for each. Broffitt (page 89) does the same for old ages, where a constant force over the whole year is unreasonable: he splits the year into parts and fits a constant force to each.
+
+In the discussion of Broffitt's paper, Boom (page 139) weighs the two. Broffitt labels UDD "A" and a constant force "C". Boom writes: "A has the advantage that it is the standard basis for approximations in the recommended Part 4 life contingencies text; however, other considerations could make a stronger case for C."
+
 References:
 
 - Broffitt, J. D. (1984). [Maximum likelihood alternatives to actuarial estimators of mortality rates](https://web.archive.org/web/20101009015750/http://www.soa.org/library/research/transactions-of-society-of-actuaries/1984/january/tsa84v367.pdf). *Transactions of the Society of Actuaries* 36, 77–142, with discussion.

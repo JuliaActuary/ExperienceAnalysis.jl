@@ -124,10 +124,14 @@ qs = 0:0.001:1
 best(rows) = qs[argmax([study_loglikelihood(q, rows) for q in qs])]
 @assert getproperty.(split_rows, :exposure) == [0.5, 0.5] # hide
 @assert best(split_rows) == 0.75 && best(year_rows) == 1 # hide
+late_rows = exposure_table(Study(Anniversary(Year(1)), AnnualProbability(); study_start=Date(2024)), one_life) # hide
+@assert getproperty.(late_rows, :exposure) == [0.5] && best(late_rows) == 1 # hide
 (split_at_january_1=best(split_rows), anniversaries_only=best(year_rows))
 ```
 
 Both split rows have half a year of exposure. The SOA and ILEC rule divides one death by one year of exposure and gives `q = 1`. This package fits one constant force to both rows: surviving the first half and dying in the second is most likely at `q = 0.75`. With `Anniversary(Year(1))` rows only, both rules give `q = 1`. The difference shrinks as the number of lives grows. It matters for cells with very few lives, such as the oldest ages.
+
+If the study started on January 1, 2024, only the second row would be in it. The SOA and ILEC rule would then divide one death by half a year of exposure and give `q = 2`. Gerber (1997, section 11.2) names this as a weakness of that method when there are few data: the estimate can be greater than 1. This package's estimate is always between 0 and 1. Here it is `q = 1`.
 
 ### Why a constant force
 
@@ -135,12 +139,14 @@ This package keeps its rule because it gives an exact likelihood for each row un
 
 - Richards and Macdonald (2025), Appendix B, list likelihoods for a one-year probability when a life is observed for part of a year. Their constant hazard form, `t(1 - d) log(1 - q) + d log(1 - (1 - q)^t)`, is the one this package uses. They say the Balducci assumption "is based on flawed reasoning" (citing Hoem, 1984) and "should never be used in real work".
 - Macdonald and Richards (2025), section 2.6.1, call a constant hazard "mathematically the simplest" of the usual assumptions, "fully consistent with the Poisson model, and also consistent with modelling individual lifetimes".
+- Gerber (1997), section 11.2, derives the classical estimator from the Balducci assumption. It exposes each death to the end of the year of age, as the SOA and ILEC rule does. He writes that this estimator "does not work satisfactorily with sparse data": "the numerator may exceed the denominator, giving an obviously useless estimate", and "its statistical properties are hard to evaluate". Section 11.4 gets the maximum likelihood estimate under a constant force instead. In section 2.6 he writes: "More embarrassing is the fact that under the Balducci assumption the force of mortality decreases between consecutive integers."
 - The SOA's Experience Study Calculations notes that the Balducci assumption implies rates that fall during the year, while actual rates generally rise (section 4.2). Its fractional rate method (section 6) exposes a death "to the end of the fractional period, not to the end of the year", as this package does. Section 17.6.3 adds that with constant rates, "the days exposed start no earlier than the start date of the study and end no later than the end date of the study."
 
 This package does not reproduce SOA or ILEC exposure for an event in a row that ends before the next anniversary.
 
 References:
 
+- Gerber, H. U. (1997). [Life Insurance Mathematics](https://doi.org/10.1007/978-3-662-03460-6), 3rd edition. Springer.
 - Hoem, J. M. (1984). [A flaw in actuarial exposed-to-risk theory](https://doi.org/10.1080/03461238.1984.10413766). *Scandinavian Actuarial Journal* 1984(3), 187–194.
 - Macdonald, A. S. and Richards, S. J. (2025). [On contemporary mortality models for actuarial use II: principles](https://doi.org/10.1017/S1357321725000133). *British Actuarial Journal* 30, e19.
 - Richards, S. J. and Macdonald, A. S. (2025). [On contemporary mortality models for actuarial use I: practice](https://doi.org/10.1017/S1357321725000121). *British Actuarial Journal* 30, e18.

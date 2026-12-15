@@ -118,3 +118,46 @@ end
               (exposure=200.0, actual=11, model=EventIntensity())]
     @test only(gamma_posterior(months; shape=6, rate=100)).mean ≈ estimate
 end
+
+@testset "Gerber, Life Insurance Mathematics, exercise C.11.1.6" begin
+    # Gerber, "Life Insurance Mathematics", third edition, Springer, 1997,
+    # exercise 6 of section C.11.1 (page 165) and its solution in section
+    # D.11.1 (page 203). 100 lives aged x are in force, 60 more are issued at
+    # age x + 1/4, and four lives die at age x + 1/2. The published answers are
+    # the classical estimator (11.2.3), 4/145 = 0.02759, and the maximum
+    # likelihood estimator under a constant force (11.4.2),
+    # 1 - exp(-4/143) = 0.02758. The age-x birthday is the issue date, the
+    # later lives enter at the study start of a second study, and the 30/360
+    # day count makes the fractions exact. Exposure ends at the date of death,
+    # so each death's last exposed day is the day before it.
+    birthday = Date(2023)
+    at_x = vcat(fill((issue_date=birthday, end_date=Date(2023, 6, 30), event=true), 4),
+                fill((issue_date=birthday, end_date=missing, event=false), 96))
+    later = fill((issue_date=birthday, end_date=missing, event=false), 60)
+    study(model, from) = Study(Anniversary(Year(1)), model; study_start=from,
+                               study_end=Date(2023, 12, 31), daycount=Thirty360())
+    rows(model) = vcat(exposure_table(study(model, birthday), at_x),
+                       exposure_table(study(model, Date(2023, 4, 1)), later))
+
+    # The classical estimator exposes each death to age x + 1. The exercise
+    # does not say which lives die, and its answer is the same either way.
+    # Here they are among the first 100, so each death's row is a whole year
+    # of age and the AnnualProbability likelihood is largest at the classical
+    # estimate.
+    probability = rows(AnnualProbability())
+    t = experience_totals(probability)
+    @test t.exposure ≈ 145
+    @test t.actual == 4
+    q = t.actual / t.exposure
+    @test round(q; digits=5) == 0.02759
+    ll(q) = study_loglikelihood(q, probability)
+    @test ll(q) > max(ll(q - 1e-6), ll(q + 1e-6))
+
+    # Under a constant force each death is exposed only to its date of death.
+    t = experience_totals(rows(EventIntensity()))
+    @test t.exposure ≈ 143
+    @test t.actual == 4
+    m = t.actual / t.exposure
+    @test round(1 - exp(-m); digits=5) == 0.02758
+    @test study_loglikelihood(m, t) > max(study_loglikelihood(m - 1e-6, t), study_loglikelihood(m + 1e-6, t))
+end

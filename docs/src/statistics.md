@@ -147,7 +147,7 @@ This package does not reproduce SOA or ILEC exposure for an event in a row that 
 
 References:
 
-- Broffitt, J. D. (1984). Maximum likelihood alternatives to actuarial estimators of mortality rates. *Transactions of the Society of Actuaries* 36, 77–142, with discussion.
+- Broffitt, J. D. (1984). [Maximum likelihood alternatives to actuarial estimators of mortality rates](https://web.archive.org/web/20101009015750/http://www.soa.org/library/research/transactions-of-society-of-actuaries/1984/january/tsa84v367.pdf). *Transactions of the Society of Actuaries* 36, 77–142, with discussion.
 - Gerber, H. U. (1997). [Life Insurance Mathematics](https://doi.org/10.1007/978-3-662-03460-6), 3rd edition. Springer.
 - Hoem, J. M. (1984). [A flaw in actuarial exposed-to-risk theory](https://doi.org/10.1080/03461238.1984.10413766). *Scandinavian Actuarial Journal* 1984(3), 187–194.
 - Macdonald, A. S. and Richards, S. J. (2025). [On contemporary mortality models for actuarial use II: principles](https://doi.org/10.1017/S1357321725000133). *British Actuarial Journal* 30, e19.

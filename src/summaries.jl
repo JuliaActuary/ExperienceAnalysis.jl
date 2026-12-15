@@ -1,10 +1,10 @@
 _ratio(x, y) = iszero(y) ? missing : x / y
 
+# Column names become a type parameter, so the compiler knows the type of each key.
 _groupby(name::Symbol) = _groupby((name,))
-function _groupby(names::Tuple)
-    return row -> NamedTuple{names}(map(name -> _column(row, name), names))
-end
+_groupby(names::Tuple{Vararg{Symbol}}) = _select(Val(names))
 _groupby(f) = f
+_select(::Val{names}) where {names} = row -> NamedTuple{names}(map(name -> _column(row, name), names))
 
 # Tables.jl gives every row of a vector the columns of its first row. A field
 # that only some rows have, such as `expected`, would then vanish before the
@@ -13,8 +13,10 @@ _summary_rows(rows::AbstractVector{<:NamedTuple}) = rows
 _summary_rows(rows) = Tables.namedtupleiterator(rows)
 
 # One accumulator per group, in first-seen order, including for unsorted inputs.
-function _aggregate(update, finish, init, rows, by)
-    group = _groupby(by)
+_aggregate(update, finish, init, rows, by) = _accumulate(update, finish, init, rows, _groupby(by))
+
+# The type parameters make Julia compile this loop for each grouping function.
+function _accumulate(update::U, finish, init, rows, group::G) where {U,G}
     positions = Dict{NamedTuple,Int}()
     keys = NamedTuple[]
     totals = typeof(init())[]

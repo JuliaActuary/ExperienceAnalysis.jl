@@ -146,3 +146,26 @@ end
     @test isempty(experience_summary(rated[1:0]; by=:group))
     @test experience_totals(NamedTuple[]) == zero(experience_totals(rated))
 end
+
+@testset "Every way to name a group gives the same summary" begin
+    values = [(missing, 1, 1), ("B", 2, 0), ("A", 1, 1), (missing, 2, 0), ("B", 2, 1)]
+    rows = [(group=g, year=y, actual=a, exposure=0.5i, expected=0.1i, face=100i, model=EventIntensity())
+            for (i, (g, y, a)) in enumerate(values)]
+    for (data, order) in ((rows, [missing, "B", "A"]), (rows[[2, 1, 3, 4, 5]], ["B", missing, "A"])),
+        options in ((;), (; weight=:face), (; confidence=0.9))
+        by_name = experience_summary(data; by=:group, options...)
+        @test isequal(getproperty.(by_name, :group), order)
+        for table in (identity, DataFrame), by in (:group, (:group,), r -> (group=r.group,))
+            @test isequal(experience_summary(table(data); by, options...), by_name)
+        end
+        whole = only(experience_summary(data; options...))
+        @test sum(r -> r.exposure, by_name) ≈ whole.exposure
+        @test sum(r -> r.expected, by_name) ≈ whole.expected
+        pairs = experience_summary(data; by=(:group, :year), options...)
+        @test length(pairs) == 4 && sum(r -> r.actual, pairs) ≈ whole.actual
+    end
+    @test isequal(gamma_posterior(rows; shape=2, rate=3, by=:group),
+                  gamma_posterior(rows; shape=2, rate=3, by=r -> (group=r.group,)))
+    @test_throws ArgumentError experience_summary(rows; by=:missing_column)
+    @test_throws ArgumentError experience_summary(rows; by=r -> (events=r.year,))
+end

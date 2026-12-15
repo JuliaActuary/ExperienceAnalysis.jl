@@ -135,6 +135,27 @@ first_year = (Date(2023, 7, 1), Date(2024, 7, 1))
  fixed=yearfrac(first_year..., Actual365Fixed()))
 ```
 
+### Limits of 30/360
+
+The 30/360 conventions count every month as 30 days. This has two effects on short rows.
+
+- **Some days have no exposure.** A row from January 30 to January 31 has zero days under `Thirty360()`, `ThirtyE360()` and `ThirtyE360ISDA()`. For example, a policy issued on January 30, 2023 that ends on January 30, 2024 has such a last row. A row with no exposure can't hold an event, so building the exposure table raises a `DomainError`.
+- **Splitting a row can change its exposure.** `Thirty360()` counts January 2025 as 30 days. Split at January 31, the same month counts as 31 days:
+
+```@example intervals
+january(schedule, daycount) = sum(r -> r.exposure, exposure(
+    Study(schedule, EventIntensity(); daycount), Date(2025, 1, 1), Date(2025, 1, 31)))
+split_at_31 = Split(annual, Cutpoints([Date(2025, 1, 31)]))
+@assert january(annual, Thirty360()) * 360 ≈ 30 && january(split_at_31, Thirty360()) * 360 ≈ 31 # hide
+@assert january(annual, Actual365Fixed()) * 365 ≈ january(split_at_31, Actual365Fixed()) * 365 ≈ 31 # hide
+(thirty360=round.(360 .* (january(annual, Thirty360()), january(split_at_31, Thirty360())); digits=6),
+ actual365=round.(365 .* (january(annual, Actual365Fixed()), january(split_at_31, Actual365Fixed())); digits=6))
+```
+
+When splits must keep total exposure the same, or rows can be a few days long, use the default or another convention that counts actual days. 30/360 works well for rows made of whole months.
+
+### Define a convention
+
 For a convention that DayCounts.jl does not have, define a subtype of `DayCount` and a `yearfrac` method for it. This one uses a 365.25-day year:
 
 ```@example intervals

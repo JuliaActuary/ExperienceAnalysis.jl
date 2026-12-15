@@ -31,6 +31,28 @@ end
     @test_throws MethodError Study(Anniversary(Year(1)), EventIntensity(); daycount=(a, b) -> 0.5)
 end
 
+@testset "Limits of 30/360 day counts" begin
+    # The last row runs from January 30 to January 31, 2024, which 30/360
+    # counts as zero days. It must fail rather than lose the event.
+    annual = Anniversary(Year(1))
+    issue, stop = Date(2023, 1, 30), Date(2024, 1, 30)
+    for event in (false, true)
+        for dc in (Thirty360(), ThirtyE360(), ThirtyE360ISDA(Date(2030)))
+            @test_throws DomainError exposure(Study(annual, EventIntensity(); daycount=dc), issue, stop; event)
+        end
+        rows = exposure(Study(annual, EventIntensity()), issue, stop; event)
+        @test (last(rows).from, last(rows).until) == (Date(2024, 1, 30), Date(2024, 1, 31))
+        @test last(rows).exposure ≈ 1 / 366 && last(rows).actual == event
+    end
+
+    # Thirty360 gives January 30 days, but 31 when the month is split at the 31st.
+    january(schedule, dc) = sum(r -> r.exposure, exposure(
+        Study(schedule, EventIntensity(); daycount=dc), Date(2025), Date(2025, 1, 31)))
+    split = Split(annual, Cutpoints([Date(2025, 1, 31)]))
+    @test 360 * [january(annual, Thirty360()), january(split, Thirty360())] ≈ [30, 31]
+    @test 365 * [january(annual, Actual365Fixed()), january(split, Actual365Fixed())] ≈ [31, 31]
+end
+
 @testset "Census to A/E" begin
     census = DataFrame(policy_id=1:3, issue_date=fill(Date(2023), 3),
                        end_date=[Date(2023, 3, 1), Date(2023, 12, 31), missing],

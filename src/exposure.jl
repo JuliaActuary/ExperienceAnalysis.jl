@@ -190,7 +190,9 @@ natural boundary lies outside the corresponding end of the study.
 The exposure of a row from `from` to `until` is `yearfrac(from, until, daycount)`.
 The default counts actual days in each policy year, whatever the schedule.
 Pass any DayCounts.jl convention instead, such as `ActualActualISDA()` for
-actual days in each calendar year or `Actual365Fixed()`.
+actual days in each calendar year or `Actual365Fixed()`. Every row must have
+positive exposure. The 30/360 conventions give some one-day rows none, which
+raises a `DomainError`, and their totals can change when a schedule is split.
 """
 struct Study{S<:Schedule,M<:ObservationModel,D<:DayCount}
     schedule::S

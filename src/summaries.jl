@@ -6,6 +6,12 @@ function _groupby(names::Tuple)
 end
 _groupby(f) = f
 
+# Tables.jl gives every row of a vector the columns of its first row. A field
+# that only some rows have, such as `expected`, would then vanish before the
+# totals can reject the batch. A vector of named tuples needs no conversion.
+_summary_rows(rows::AbstractVector{<:NamedTuple}) = rows
+_summary_rows(rows) = Tables.namedtupleiterator(rows)
+
 # One accumulator per group, in first-seen order, including for unsorted inputs.
 function _aggregate(update, finish, init, rows, by)
     group = _groupby(by)
@@ -82,7 +88,7 @@ unweighted intensity data, `gamma_posterior`. An empty batch is the identity.
 """
 function experience_totals(rows; weight::W=nothing) where {W}
     total = zero(ExperienceTotals)
-    for row in Tables.namedtupleiterator(rows)
+    for row in _summary_rows(rows)
         total += _contribution(row, weight)
     end
     return total
@@ -96,7 +102,7 @@ end
 function _grouped_totals(finish, rows, by, weight=nothing)
     by === () && return _grouped_totals(finish, experience_totals(rows; weight), ())
     return _aggregate((t, r) -> t + _contribution(r, weight), finish,
-                      () -> zero(ExperienceTotals), Tables.namedtupleiterator(rows), by)
+                      () -> zero(ExperienceTotals), _summary_rows(rows), by)
 end
 
 function _summary(t, confidence, method)

@@ -1,3 +1,5 @@
+using DataFrames
+
 @testset "Split construction" begin
     a, b = Anniversary(Year(1)), Calendar(Year(1))
     c = Cutpoints([Date(2024, 7, 1)])
@@ -104,4 +106,43 @@ end
         @test_throws ArgumentError gamma_posterior(total; shape=2, rate=3)
         @test_throws ArgumentError study_loglikelihood(0.1, total)
     end
+end
+
+@testset "A batch is checked the same way in any row order" begin
+    model = EventIntensity()
+    without = [(group=:A, actual=0, exposure=1.0, model=model)]
+    with = [(group=:A, actual=1, exposure=1.0, model=model, expected=0.1)]
+    probability = [(group=:A, actual=0, exposure=1.0, model=AnnualProbability())]
+    unlabelled = [(group=:A, actual=0, exposure=1.0)]
+    study = Study(Anniversary(Year(1)), EventIntensity())
+    census = [(issue_date=Date(2024), end_date=Date(2024, i, 1), group=:A, event=isodd(i)) for i in 1:3]
+    plain, rated = exposure_table(study, census), exposure_table(study, census; expected=0.1)
+    for (x, y) in ((without, with), (without, probability), (without, unlabelled), (plain, rated)),
+        rows in (vcat(x, y), vcat(y, x))
+        @test_throws ArgumentError experience_totals(rows)
+        @test_throws ArgumentError experience_summary(rows)
+        @test_throws ArgumentError experience_summary(rows; by=:group)
+        @test_throws ArgumentError gamma_posterior(rows; shape=2, rate=3, offset=:expected)
+    end
+
+    # Groups are independent, so each needs only its own rows to agree.
+    other = [merge(only(with), (group=:B,))]
+    for rows in (vcat(without, other), vcat(other, without))
+        result = experience_summary(rows; by=:group)
+        @test Set(r.group for r in result) == Set([:A, :B])
+        @test only(r.expected for r in result if r.group == :B) == 0.1
+        @test ismissing(only(r.expected for r in result if r.group == :A))
+    end
+
+    # Adding totals and concatenating rows agree, for every table type.
+    same(a, b) = a.rows == b.rows && a.events == b.events && a.model === b.model &&
+                 a.exposure ≈ b.exposure && a.expected ≈ b.expected
+    parts = (rated[1:1], rated[2:end], rated[1:0])
+    for table in (identity, DataFrame, ExperienceAnalysis.Tables.columntable)
+        joined = table(vcat(parts...))
+        @test same(experience_totals(joined), sum(experience_totals ∘ table, parts))
+        @test experience_summary(joined; by=:group) == experience_summary(rated; by=:group)
+    end
+    @test isempty(experience_summary(rated[1:0]; by=:group))
+    @test experience_totals(NamedTuple[]) == zero(experience_totals(rated))
 end

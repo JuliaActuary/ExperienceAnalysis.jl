@@ -6,16 +6,25 @@ using Dates, ExperienceAnalysis, Random, Turing
 # `truth` so the fit can be compared with known values.
 const truth = (a=log(0.004), b=0.09, s=log(0.6), l=log.([0.10, 0.07, 0.04]))
 
-mortality(p, age, policy_year) = exp(p.a + p.b * (age - 50) + p.s * (policy_year <= 2))
+log_mortality(p, age, policy_year) = p.a + p.b * (age - 50) + p.s * (policy_year <= 2)
+mortality(p, age, policy_year) = exp(log_mortality(p, age, policy_year))
 lapse(p, policy_year) = exp(p.l[min(policy_year, 3)])
+
+# (e^z - 1) / z. The series near zero keeps it and its derivative finite when
+# the age slope is zero.
+exprel(z) = abs(z) < 1e-5 ? 1 + z / 2 + z^2 / 6 + z^3 / 24 : expm1(z) / z
+
+# Mortality rises with age during a policy year. This is its average over the
+# t years after `age`, so the integrated mortality is this average times t.
+average_mortality(p, age, policy_year, t) = mortality(p, age, policy_year) * exprel(p.b * t)
 
 # Exit time within one policy year, in years from the anniversary, and its
 # cause. Returns `nothing` if the life survives the year. Mortality increases
 # continuously with age within the year.
 function exit_within_year(rng, p, issue_age, policy_year)
-    c = mortality(p, issue_age + policy_year - 1, policy_year)
+    age = issue_age + policy_year - 1
     λ = lapse(p, policy_year)
-    H(t) = c * expm1(p.b * t) / p.b + λ * t
+    H(t) = (average_mortality(p, age, policy_year, t) + λ) * t
     e = randexp(rng)
     e >= H(1.0) && return nothing, nothing
     lo, hi = 0.0, 1.0
@@ -24,7 +33,7 @@ function exit_within_year(rng, p, issue_age, policy_year)
         H(mid) < e ? (lo = mid) : (hi = mid)
     end
     t = (lo + hi) / 2
-    μ = c * exp(p.b * t)
+    μ = mortality(p, age + t, policy_year)
     return t, rand(rng) < μ / (μ + λ) ? :death : :lapse
 end
 
@@ -59,12 +68,19 @@ end
 
 census = simulate_census(Xoshiro(2026), 40_000)
 
-# Attained age at the middle of an exposure row, in policy years from issue.
-function midpoint_age(r)
-    middle = r.from + Day(Dates.value(r.until - r.from) ÷ 2)
-    return r.issue_age + yearfrac(r.issue_date, middle, ActualActualPolicy(r.issue_date))
+# Attained age at the start of an exposure row, counted in policy years.
+entry_age(r) = r.issue_age + yearfrac(r.issue_date, r.from, ActualActualPolicy(r.issue_date))
+with_age(rows) = [merge(r, (age=entry_age(r),)) for r in rows]
+
+# Mortality changes during a row, so no single rate per row describes it. Each
+# row subtracts the integrated mortality over its time at risk. A death adds
+# the log mortality at the moment of death, taken as the end of its last day.
+function mortality_loglikelihood(p, deaths)
+    return sum(deaths) do r
+        integrated = average_mortality(p, r.age, r.policy_year, r.exposure) * r.exposure
+        r.actual * log_mortality(p, r.age + r.exposure, r.policy_year) - integrated
+    end
 end
-with_age(rows) = [merge(r, (age=midpoint_age(r),)) for r in rows]
 
 @model function policy_model(deaths, lapses)
     a ~ Normal(log(0.005), 1)             # log mortality intensity at 50, ultimate
@@ -72,23 +88,27 @@ with_age(rows) = [merge(r, (age=midpoint_age(r),)) for r in rows]
     s ~ Normal(0, 0.5)                    # log select multiplier, policy years 1-2
     l ~ filldist(Normal(log(0.05), 1), 3) # log lapse intensity, years 1, 2 and 3+
     p = (; a, b, s, l)
-    ll = study_loglikelihood(r -> mortality(p, r.age, r.policy_year), deaths) +
+    ll = mortality_loglikelihood(p, deaths) +
          study_loglikelihood(r -> lapse(p, r.policy_year), lapses)
     Turing.@addlogprob! (; loglikelihood=ll)
     return p
 end
 
 # A new policy from issue: the share in force at the start of each policy
-# year, then deaths and lapses during it. Hazards are constant within a year
-# at the mid-year age, as in the likelihood.
+# year, then deaths and lapses during it. Deaths integrate mortality times the
+# share still in force, with a three-point Gauss–Legendre rule. Lapses are the
+# other exits.
 function projection(p, issue_age; years=10)
     inforce = 1.0
     return map(1:years) do k
-        μ, λ = mortality(p, issue_age + k - 0.5, k), lapse(p, k)
-        exits = -expm1(-(μ + λ))
-        row = (policy_year=k, inforce=inforce, death=inforce * exits * μ / (μ + λ),
-               lapse=inforce * exits * λ / (μ + λ))
-        inforce -= row.death + row.lapse
+        age, λ = issue_age + k - 1, lapse(p, k)
+        alive(t) = exp(-(average_mortality(p, age, k, t) + λ) * t)
+        deaths(t) = alive(t) * mortality(p, age + t, k)
+        h = sqrt(3 / 5) / 2
+        death = inforce * (5 * deaths(1/2 - h) + 8 * deaths(1/2) + 5 * deaths(1/2 + h)) / 18
+        survive = inforce * alive(1)
+        row = (policy_year=k, inforce=inforce, death=death, lapse=inforce - survive - death)
+        inforce = survive
         row
     end
 end
@@ -99,8 +119,9 @@ summarize(xs) = (mean=mean(xs), lower=quantile(xs, 0.05), upper=quantile(xs, 0.9
 # Bands for checking the fit against cells.
 duration(r) = r.policy_year <= 2 ? "Policy years 1–2" : r.policy_year <= 5 ? "Policy years 3–5" :
               r.policy_year <= 10 ? "Policy years 6–10" : "Policy years 11+"
-age_band(r) = r.age < 45 ? "Attained age under 45" : r.age < 55 ? "Attained age 45–54" :
-              r.age < 65 ? "Attained age 55–64" : "Attained age 65+"
+middle_age(r) = r.age + r.exposure / 2
+age_band(r) = middle_age(r) < 45 ? "Attained age under 45" : middle_age(r) < 55 ? "Attained age 45–54" :
+              middle_age(r) < 65 ? "Attained age 55–64" : "Attained age 65+"
 
 # For each band: actual deaths, posterior mean of expected deaths, and a 90%
 # range of replicated counts, which adds Poisson variation to the uncertainty
@@ -108,7 +129,8 @@ age_band(r) = r.age < 45 ? "Attained age under 45" : r.age < 55 ? "Attained age 
 function predictive_check(rng, band, labels, deaths, draws)
     map(labels) do label
         rows = filter(r -> band(r) == label, deaths)
-        expected = [sum(r -> mortality(p, r.age, r.policy_year) * r.exposure, rows) for p in draws]
+        expected = [sum(r -> average_mortality(p, r.age, r.policy_year, r.exposure) * r.exposure, rows)
+                    for p in draws]
         replicated = [rand(rng, Poisson(e)) for e in expected]
         lower, upper = quantile(replicated, [0.05, 0.95])
         (; label, actual=sum(r.actual for r in rows), expected=mean(expected),

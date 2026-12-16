@@ -114,7 +114,7 @@ Splitting a row again leaves the likelihood unchanged if each part uses its own 
 
 ## Fitting mortality and lapse together
 
-The lapse rate stays constant within each row, so we can use [`study_loglikelihood`](@ref) directly. We treat mortality and lapse as independent competing risks and add their log likelihoods. Each exit censors the other. A lapse ends our observation of mortality and a death ends our observation of lapse. If lapse is antiselective, model the dependence explicitly.
+The lapse rate stays constant within each row, so we can use [`study_loglikelihood`](@ref) directly. We treat mortality and lapse as independent competing risks and add their log likelihoods. Each exit censors the other. A lapse ends our observation of mortality and a death ends our observation of lapse. If [lapse is antiselective](statistics.md#When-lapse-depends-on-health), model the dependence explicitly.
 
 ```julia
 @model function policy_model(deaths, lapses)

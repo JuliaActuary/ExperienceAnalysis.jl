@@ -78,7 +78,58 @@ The predictive probability of death is 3.96%. That's the chance of death for one
 
 Suppose we want to multiply each baseline intensity by the same factor `k`, preserving the relative differences between lives. The annual intensities can come from a column or a function passed to `exposure_table`.
 
-We'll give `k` a Gamma prior with mean one, corresponding to no change. With `offset = :expected`, we still add deaths to the shape, but now we add expected deaths to the rate.
+### Check the prior before using the deaths
+
+How far off could the table be for these lives? A Gamma prior with shape and rate both 2 has mean 1. So does one with shape and rate both 25. A rate of 25 gives the prior as much weight as experience with 25 expected deaths, compared with 3.92 in this study. On this exposure each multiplier implies `3.92 * k` expected deaths.
+
+Add Distributions.jl with `Pkg.add("Distributions")`. We pass `1 / n` as the scale for a Gamma distribution with rate `n`.
+
+```@example posterior
+using Distributions: Gamma, cdf, ccdf, quantile
+
+function check_prior(n)
+    prior = Gamma(n, 1 / n)
+    lo = quantile(prior, 0.025)
+    hi = quantile(prior, 0.975)
+    return (
+        shape_and_rate = n,
+        lower = lo,
+        upper = hi,
+        below_half = cdf(prior, 0.5),
+        above_double = ccdf(prior, 2),
+    )
+end
+
+priors = DataFrame(check_prior.([2, 25]))
+@assert round.(priors.lower; digits = 2) == [0.12, 0.65] # hide
+@assert round.(priors.upper; digits = 2) == [2.79, 1.43] # hide
+@assert round(100 * priors.below_half[1]) == 26 # hide
+@assert round(100 * priors.above_double[1]) == 9 # hide
+priors
+```
+
+Under the first prior there's about a 26% chance that mortality is below half the table rate and a 9% chance it's more than double. The central 95% range for `k` is about 0.12 to 2.79. Now multiply each range by the expected deaths in the study.
+
+```@example posterior
+baseline = sum(row.expected for row in at_risk)
+deaths = DataFrame(
+    shape_and_rate = priors.shape_and_rate,
+    deaths_lower = baseline .* priors.lower,
+    deaths_upper = baseline .* priors.upper,
+)
+@assert baseline ≈ 3.92 # hide
+@assert round.(deaths.deaths_lower; digits = 2) == [0.47, 2.54] # hide
+@assert round.(deaths.deaths_upper; digits = 2) == [10.92, 5.60] # hide
+deaths
+```
+
+That's 0.47 to 10.92 expected deaths, compared with 2.54 to 5.60 under the tighter prior. Actual counts can vary even if we know `k` exactly.
+
+Would you allow that much variation for a standard table fitted to similar lives? Choose the prior using independent experience and what you know about how the table was built. Don't tune it to the A/E you observed.
+
+### Update both priors
+
+With `offset = :expected` we still add deaths to the shape, but now we add expected deaths to the rate. We'll start with the wider prior.
 
 ```@example posterior
 multiplier = only(
@@ -91,7 +142,29 @@ DataFrame([multiplier])
 
 The raw A/E is 1.020 and the posterior mean multiplier is 1.014. The 95% credible interval runs from about 0.372 to 1.971. A multiplier of 1 would leave the assumption unchanged. Four deaths tell us little about the direction or size of a change.
 
-Here the baseline is the same for everyone and we chose equivalent priors. Since `m = 0.04 * k`, scaling the mean multiplier by 0.04 should give us our earlier estimate.
+Now update the tighter prior with the same four deaths.
+
+```@example posterior
+tighter = only(
+    gamma_posterior(at_risk; shape = 25, rate = 25, offset = :expected)
+)
+comparison = DataFrame(
+    prior = ["Wider", "Tighter"],
+    mean = [multiplier.mean, tighter.mean],
+    lower = [multiplier.lower, tighter.lower],
+    upper = [multiplier.upper, tighter.upper],
+)
+@assert tighter.events == multiplier.events == 4 # hide
+@assert round(4 / baseline; digits = 3) == 1.020 # hide
+@assert round.(comparison.mean; digits = 3) == [1.014, 1.003] # hide
+@assert round.(comparison.lower; digits = 3) == [0.372, 0.672] # hide
+@assert round.(comparison.upper; digits = 3) == [1.971, 1.399] # hide
+comparison
+```
+
+With deaths so close to expected, the posterior mean hardly changes. It's now 1.003, with a 95% credible interval of 0.672 to 1.399. The extra precision comes from the prior.
+
+Our wider prior for `k` implies the original prior for `m`. Since `m = 0.04 * k` for everyone here, scaling the mean multiplier by 0.04 should recover our earlier estimate.
 
 ```@example posterior
 @assert post.lower ≈ 0.04 * multiplier.lower # hide

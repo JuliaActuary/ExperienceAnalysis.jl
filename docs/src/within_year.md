@@ -49,6 +49,8 @@ probability(assumption) = r -> decrement(table.select[r.issue_age],
 nothing # hide
 ```
 
+In `age_at`, `yearfrac` gives the years from issue to a date. `ActualActualPolicy` divides the days by the days in the policy year, 365 or 366, so the age increases by exactly 1 on each policy anniversary. It is also the default day count of a `Study`. See [Count days as years](intervals.md#Count-days-as-years).
+
 `table.select[r.issue_age]` is the select row for the issue age. For a table without a select period, use `table.ultimate`. In the row function, use your own census column names in place of `issue_date` and `issue_age`.
 
 Pass the function to `expected`:

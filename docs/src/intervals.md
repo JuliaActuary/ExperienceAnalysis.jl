@@ -115,7 +115,7 @@ only(table_rows)
 
 ## Count days as years
 
-The exposure of a row is `yearfrac(from, until, daycount)`, where `daycount` is the day count convention of the `Study`. The default, `ActualActualPolicy()`, divides the days in a row by the days in the policy year that contains them, whatever the schedule. Pass another convention with the `daycount` keyword of `Study`. The conventions come from [DayCounts.jl](https://juliafinance.github.io/DayCounts.jl/dev/), and ExperienceAnalysis exports them.
+The exposure of a row is `yearfrac(from, until, daycount)`, where `daycount` is the day count convention of the `Study`. The default, `ActualActualPolicy()`, divides the days in a row by the days in the policy year that contains them, whatever the schedule. Pass another convention with the `daycount` keyword of `Study`. ExperienceAnalysis defines `ActualActualPolicy`. The other conventions come from [DayCounts.jl](https://juliafinance.github.io/DayCounts.jl/dev/), and ExperienceAnalysis exports them.
 
 | Convention | Length of a year |
 |---|---|

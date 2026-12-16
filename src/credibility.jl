@@ -1,8 +1,9 @@
 """
     LimitedFluctuation(; level=0.90, tolerance=0.05)
 
-Square-root credibility for Poisson event counts. Full credibility requires
-`(z / tolerance)^2` events with two-sided normal critical value `z`.
+Use square-root credibility for Poisson counts. Full credibility requires
+`(z / tolerance)^2` events, where `z` is the two-sided normal critical
+value for `level`.
 """
 struct LimitedFluctuation
     full::Float64
@@ -17,8 +18,8 @@ end
 """
     BuhlmannStraub(k)
 
-Use a supplied positive ratio of expected process variance to variance of
-hypothetical means. Its units must match the exposure used for credibility.
+Set `k` to the positive ratio of expected process variance to variance
+of hypothetical means, expressed in the same units as exposure.
 """
 struct BuhlmannStraub
     k::Float64
@@ -32,8 +33,8 @@ end
 """
     credibility(method, volume)
 
-Return the weight on observed experience. Supply actual counts for
-`LimitedFluctuation` and exposure for `BuhlmannStraub`.
+Return the weight on the observed rate. Use the event count as `volume`
+for `LimitedFluctuation` and exposure for `BuhlmannStraub`.
 """
 function credibility(method::LimitedFluctuation, events::Integer)
     events >= 0 || throw(DomainError(events, "negative event count"))

@@ -18,17 +18,17 @@ end
     transaction_summary(rows, transactions; id=:policy_id, date=:date,
                         amount=:amount, by=(), unmatched=:error)
 
-Match each transaction to a half-open exposure interval for its policy.
-Use `EventIntensity()` for actual time at risk. Intervals must be disjoint within each ID.
-An unmatched transaction raises an error unless `unmatched=:ignore`.
+Match transactions by policy `id` and `date` to `EventIntensity()` rows
+where `from <= date < until`. Intervals for one ID must never overlap.
+Unmatched transactions raise an error unless `unmatched=:ignore`.
 
-Report signed totals, frequency per exposure year, utilization (share of
-intervals with activity), average transaction amount and amount per year.
-Grouping uses exposure columns, including intervals with no transactions.
+Group by exposure columns with `by`. Each result includes the group
+columns, `intervals` (including those without activity), `active_intervals`,
+`transactions`, signed `amount` and `exposure` in years.
 
-Each result has the group columns and `intervals`, `active_intervals`,
-`transactions`, `amount`, `exposure`, `frequency`, `utilization`,
-`average_amount` and `amount_per_exposure`.
+`frequency` counts transactions per exposure year. `utilization` is the
+share of intervals with activity. `average_amount` and `amount_per_exposure`
+give amounts per transaction and per exposure year, respectively.
 """
 function transaction_summary(rows, transactions; id::Symbol=:policy_id, date::Symbol=:date,
                              amount::Symbol=:amount, by=(), unmatched::Symbol=:error)

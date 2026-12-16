@@ -1,12 +1,12 @@
-# Bayesian tutorial — from deaths to a posterior
+# A Bayesian mortality study
 
-**What mortality intensity is consistent with four deaths in 100 lives?** Estimate a common intensity, turn it into a one-year prediction, then assess whether the experience supports a change to a baseline assumption.
+We expected 3.92 deaths and observed four. The counts are close, but how much can four deaths tell us about the underlying mortality?
 
-Start in a fresh session with [ExperienceAnalysis 3](index.md) and run the blocks in order. This tutorial uses an exact Gamma update. No sampler is required. The [Turing tutorial](turing.md) uses the same data to fit a hierarchical model.
+Start a fresh Julia session with [ExperienceAnalysis 3](index.md) and run the examples in order.
 
-## 1. Measure time at risk
+## Four deaths among 100 lives
 
-Group 1 has 75 lives and group 2 has 25. In each group two people die on July 1, day 183 of a 366-day year. Everyone else remains under observation through December 31. Use `EventIntensity()` because the timing of each death is available. The census has an `event` column, which `exposure_table` reads by default.
+We have 75 lives in group 1 and 25 in group 2. In each group two people died on July 1, day 183 of a 366-day year. We followed everyone else through December 31.
 
 ```@example posterior
 using Dates, DataFrames, ExperienceAnalysis
@@ -22,7 +22,7 @@ census = DataFrame(
 first(census, 3)
 ```
 
-Build the rows with a baseline intensity of 0.04, then add them up:
+`EventIntensity()` counts time at risk through the day of death. `exposure_table` reads the `event` column by default. We'll calculate A/E using a baseline intensity of 0.04 per year.
 
 ```@example posterior
 study = Study(Anniversary(Year(1)), EventIntensity())
@@ -34,20 +34,17 @@ observed = only(experience_summary(at_risk)) # hide
 DataFrame(experience_summary(at_risk))
 ```
 
-There are `96 + 4 * 0.5 = 98` years at risk. The crude rate is `4 / 98`, about 4.08 deaths per 100 exposure years. A baseline intensity of 0.04 implies 3.92 expected deaths. The baseline lets us compute A/E. We choose the prior separately.
+Each death contributes half a year, giving us `96 + 4 * 0.5 = 98` years at risk and 3.92 expected deaths. The crude rate is `4 / 98`, about 4.08 deaths per 100 exposure years.
 
-## 2. Choose a prior and update it
+## How much weight should the experience get?
 
-Assume that the lives are independent and share one constant intensity `m`. Assume also that the end of observation on December 31 says nothing about a life's mortality. This is noninformative censoring. With `D` deaths and `T` years at risk, the likelihood is proportional to `m^D * exp(-m * T)`. Using the recorded event day in the exposure is a daily approximation to continuous event times.
+Suppose the lives are independent and all have the same constant force of mortality, or intensity, `m`. We also assume that ending observation on December 31 tells us nothing about a person's mortality. This is called *noninformative censoring*.
 
-Use a Gamma prior with **shape 2 and rate 50**. Its mean is `2 / 50 = 0.04`. The rate contributes the equivalent of 50 exposure years to this update. These are illustrative assumptions. Choose the strength from information independent of the study to avoid counting the same experience twice.
+The *likelihood* tells us how well each possible `m` explains the experience. For `D` deaths in `T` years at risk, it's proportional to `m^D * exp(-m * T)`. The model uses continuous time, which we approximate by counting through the recorded day of death.
 
-!!! tip "Why use a Gamma prior?"
-    For a constant intensity, a Gamma prior gives a Gamma posterior. The update is exact: add the deaths to the shape and the years at risk to the rate. It needs no sampler and no convergence checks. The result is a full distribution, so it gives credible intervals and predictive probabilities as well as a point estimate.
+A *prior* is a probability distribution for `m` that describes our uncertainty before seeing this experience. We'll use a Gamma distribution with shape 2 and rate 50. We've chosen its mean, `2 / 50 = 0.04`, to match our A/E assumption. The rate gives the prior the weight of 50 exposure years. These values are illustrative. Choose them independently of this study to avoid counting the same experience twice.
 
-    The posterior mean is a weighted average of the prior mean and the crude rate. Here it is `(50 / 148) * 0.04 + (98 / 148) * (4 / 98)`, where `148 = 50 + 98`. The weight on the study, `98 / 148`, grows with the years at risk, like a credibility factor.
-
-    Separate groups still have exact updates, as section 5 shows. Many models that link the intensities have no exact update, for example a mortality curve across ages or groups that share information through a common prior. Then sample the posterior with MCMC instead, as in the [Turing tutorial](turing.md) and the [Bayesian Mortality Modeling](https://modernfinancialmodeling.com/bayesian-mortality) chapter of *Modern Financial Modeling*.
+The *posterior* is the distribution of `m` after we update the prior with the likelihood. Here it's another Gamma distribution. We can calculate it exactly by adding deaths to the shape and years at risk to the rate, without simulation or convergence checks.
 
 ```@example posterior
 post = only(gamma_posterior(at_risk; shape = 2, rate = 50, level = 0.95))
@@ -57,13 +54,16 @@ post = only(gamma_posterior(at_risk; shape = 2, rate = 50, level = 0.95))
 DataFrame([post])
 ```
 
-The posterior has shape 6 and rate 148. Its mean is **4.05 deaths per 100 exposure years**. The equal-tailed 95% credible interval ranges from about 1.49 to 7.88 deaths per 100 exposure years. Under this model and prior, 95% of the posterior probability for the intensity lies in that interval. A future death count has additional uncertainty.
+The posterior has shape 6 and rate 148. Its mean is 4.05 deaths per 100 exposure years. The equal-tailed 95% *credible interval* runs from about 1.49 to 7.88 deaths per 100 exposure years. Given the model, prior and data, the intensity has a 95% probability of lying in this range, with equal probability in each tail. A future death count has additional uncertainty.
 
-The field `post.rate` is the **Gamma rate parameter**. Use `post.mean` for the posterior mean intensity. Distributions.jl takes a scale as its second argument, so the equivalent distribution is `Gamma(post.shape, inv(post.rate))`.
+!!! tip "Reading the Gamma parameters"
+    `post.rate` is the rate parameter of the Gamma distribution. For the mortality estimate, use `post.mean`. Distributions.jl takes a scale as its second argument, so write `Gamma(post.shape, inv(post.rate))`.
 
-## 3. Predict a one-year outcome
+The posterior mean is a weighted average of the prior mean and the crude rate. Since `148 = 50 + 98`, we get `(50 / 148) * 0.04 + (98 / 148) * (4 / 98)`. The weight on experience, `98 / 148`, grows with exposure, much like a credibility factor.
 
-What probability of death would you assign to one new life from this population? At a fixed intensity `m`, one-year survival is `exp(-m)`. Average survival over the Gamma posterior with shape `a` and rate `b` to get `(b / (b + 1))^a`. This assumes the new life faces the same intensity for the full year with no competing exit.
+## A probability for one new life
+
+Suppose a new life faces the same intensity for a full year with no competing exit. For a given `m`, one-year survival is `exp(-m)`. We can allow for uncertainty in `m` by averaging survival over the posterior. For a Gamma distribution with shape `a` and rate `b`, this gives `(b / (b + 1))^a`.
 
 ```@example posterior
 one_year_survival = (post.rate / (post.rate + 1))^post.shape
@@ -72,11 +72,13 @@ next_year_q = 1 - one_year_survival
 next_year_q # hide
 ```
 
-The predictive probability is **3.96%**. An annual intensity and a one-year probability have different units. Averaging survival across the posterior also accounts for uncertainty in the intensity.
+The predictive probability of death is 3.96%. That's the chance of death for one new life over a year. The intensity of 4.05 measures deaths per 100 exposure years.
 
-## 4. Estimate a multiplier on expected events
+## How much should we change the assumption?
 
-Suppose each intensity is its baseline times an unknown multiplier `k`. Give `k` a Gamma prior with mean one. With `offset = :expected`, the update adds the deaths to the shape and the expected deaths to the rate.
+Suppose we want to multiply each baseline intensity by the same factor `k`, preserving the relative differences between lives. The annual intensities can come from a column or a function passed to `exposure_table`.
+
+We'll give `k` a Gamma prior with mean one, corresponding to no change. With `offset = :expected`, we still add deaths to the shape, but now we add expected deaths to the rate.
 
 ```@example posterior
 multiplier = only(
@@ -87,9 +89,9 @@ multiplier = only(
 DataFrame([multiplier])
 ```
 
-The raw A/E is 1.020. The posterior mean multiplier is 1.014, with a 95% credible interval of about 0.372 to 1.971. One is well inside this interval. Four deaths leave substantial uncertainty about the size and direction of a change.
+The raw A/E is 1.020 and the posterior mean multiplier is 1.014. The 95% credible interval runs from about 0.372 to 1.971. A multiplier of 1 would leave the assumption unchanged. Four deaths tell us little about the direction or size of a change.
 
-Here all policies have the same baseline. The two priors are consistent under `m = 0.04 * k`, which gives a useful check.
+Here the baseline is the same for everyone and we chose equivalent priors. Since `m = 0.04 * k`, scaling the mean multiplier by 0.04 should give us our earlier estimate.
 
 ```@example posterior
 @assert post.lower ≈ 0.04 * multiplier.lower # hide
@@ -98,11 +100,11 @@ Here all policies have the same baseline. The two priors are consistent under `m
 post.mean ≈ 0.04 * multiplier.mean
 ```
 
-With varying baseline intensities, the multiplier preserves their relative differences. Supply the annual inputs to `exposure_table` using a column or a function. If an event has zero expected deaths, check the assumption lookup. No finite multiplier can explain that event.
+If a death occurs on a row with zero expected deaths, check the rate lookup. No finite multiplier can account for that death.
 
-## 5. Decide which observations belong together
+## Two groups or two batches?
 
-**Separate estimates.** Use `by` for an independent update in each group. Each group starts with the same fixed prior.
+Each group had two deaths. To estimate mortality separately, use `by = :group`. Each group starts with the same fixed prior and updates it using only its own experience.
 
 ```@example posterior
 groups = gamma_posterior(at_risk; shape = 2, rate = 50, by = :group)
@@ -111,16 +113,16 @@ groups = gamma_posterior(at_risk; shape = 2, rate = 50, by = :group)
 DataFrame(groups)
 ```
 
-The same results as rates per 100 years, with the crude rate for comparison:
+Here are the estimates alongside the crude rates, both per 100 exposure years.
 
 | Group | Deaths | Exposure years | Crude rate per 100 years | Posterior mean per 100 years |
 |:---|---:|---:|---:|---:|
 | 1 | 2 | 74 | 2.70 | 3.23 |
 | 2 | 2 | 24 | 8.33 | 5.41 |
 
-The prior contributes 50 of 124 years in the first group and 50 of 74 in the second. That explains why the smaller group's estimate moves further toward 4 per 100 years. The groups do not learn from one another in this calculation.
+The prior supplies 50 of 124 years in group 1 and 50 of 74 in group 2. That's why the smaller group's estimate moves further toward 4 per 100 years.
 
-**One estimate across batches.** If the two batches represent a single population, combine their sufficient statistics and apply the prior once. A common intensity needs only the event count and time at risk.
+If the records simply arrived in two batches from one population, we'd want one estimate. For a common intensity we can add the death counts and time at risk, then apply the prior once.
 
 ```@example posterior
 batch1 = experience_totals(at_risk[1:75])
@@ -132,6 +134,6 @@ totals = batch1 + batch2
 DataFrame(gamma_posterior(totals; shape = 2, rate = 50))
 ```
 
-This is the posterior from section 2.
+We get the same posterior as when we used all 100 lives together. The Gamma update requires unweighted `EventIntensity()` observations. Keep individual rows if you need policy characteristics in the likelihood or observe only whether a death occurred in each period. For annual probabilities, use [`study_loglikelihood`](@ref) with `AnnualProbability()` rows.
 
-**Partial pooling.** To estimate how much the groups differ using the data, continue to [Partial pooling with Turing](turing.md). Keep the individual rows for covariates and binary observation windows. A Gamma intensity update requires unweighted `EventIntensity()` observations. For annual probabilities use [`study_loglikelihood`](@ref) with `AnnualProbability()` rows.
+Models that link groups or fit a mortality curve across ages often have no exact update. In [Partial pooling with Turing](turing.md), we let each group's experience inform the other's estimate and sample from the posterior. See also the [Bayesian Mortality Modeling](https://modernfinancialmodeling.com/bayesian-mortality) chapter of *Modern Financial Modeling*.

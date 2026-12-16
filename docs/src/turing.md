@@ -1,10 +1,12 @@
 # Partial pooling with Turing
 
-**How much should two groups with different amounts of data learn from one another?** First check the sampler against the exact answer from the [Bayesian tutorial](bayesian.md). Then estimate an annual probability for each group. The groups share a prior distribution, so each group's data also inform the other's estimate. This is partial pooling. The second model also uses a shorter observation window.
+Two deaths among 25 lives suggest higher mortality than two among 75. How much of that difference should we carry into next year's assumptions?
 
-## 1. Load the example
+The [Bayesian study](bayesian.md) gave each group a separate estimate. We'll let both groups influence each estimate while allowing their annual probabilities to differ. This is *partial pooling*.
 
-The example files are in the package repository, so download it first. They have their own environment with Turing 0.49, which needs Julia 1.11 or later. Run these commands in a terminal.
+## Set up the examples
+
+The examples use Turing 0.49. They need Julia 1.11 or later to load ExperienceAnalysis from this repository via `[sources]` in `examples/turing/Project.toml`. Run these commands in a terminal.
 
 ```sh
 git clone https://github.com/JuliaActuary/ExperienceAnalysis.jl
@@ -14,17 +16,17 @@ julia --project=examples/turing examples/turing/checks.jl
 julia --project=examples/turing
 ```
 
-At the Julia prompt, load the census and model definitions. Including the file prepares the data without starting the sampler.
+At the Julia prompt, load the census and models. This builds `at_risk` and `binary`, each with one row per person for all 100 lives, without starting the sampler.
 
 ```julia
 include("examples/turing/study.jl")
 ```
 
-The file sets up two tables from the same census, `at_risk` and `binary`. Each has one row per person here, 100 in total, with four deaths. In your own study, construct the tables once outside the model. The inputs to `study_loglikelihood` can then change at each draw without repeating the date calculations.
+## A check on the sampler
 
-## 2. Check the sampler against a known answer
+We'll use a method called Markov chain Monte Carlo (MCMC) to sample from the posterior. Each run of the sampler produces a *chain*, a sequence of related draws. We can check their average against a posterior mean we know exactly.
 
-The model `common_intensity` places a Gamma prior on the intensity. Turing uses shape and **scale**, so `Gamma(2, 1/50)` corresponds to `shape = 2, rate = 50` in `gamma_posterior`. Adding up the observations first makes each likelihood evaluation depend on two numbers, four deaths and 98 years at risk.
+For a common intensity, `at_risk` gives us four deaths and 98 years at risk. The `common_intensity` model uses `Gamma(2, 1/50)`. Turing takes shape and **scale**, equivalent to `shape = 2, rate = 50` in `gamma_posterior`.
 
 ```julia
 totals = experience_totals(at_risk)
@@ -42,11 +44,13 @@ draws = sample(
 exact.mean, mean(draws[:m])
 ```
 
-One run gave 0.04054 analytically and 0.04064 by sampling. Expect some Monte Carlo variation. A large discrepancy is a reason to check the prior parameterization, exposure units and sampling diagnostics before fitting a more complex model.
+One run gave 0.04054 for the exact mean and 0.04064 by sampling. Some variation is natural. If the difference looks large, check the prior parameters, exposure units and sampling diagnostics before continuing.
 
-## 3. Change to a binary observation window
+## Separate annual probabilities
 
-Suppose we only know whether each person died by **September 30**. We now model a probability. The example creates `binary` with `AnnualProbability()` and an inclusive study end of September 30, 2024. All 100 lives enter January 1. Four deaths and 96 survivors share the same window of 274 days. No other exits occur.
+Now suppose we know only who died by September 30, 2024. In `binary` all 100 lives enter January 1. The four deaths and 96 survivors each contribute 274 days through September 30. There are no other exits.
+
+Under the constant force assumed by `AnnualProbability()`, an annual probability `q` gives `1 - (1 - q)^t` over `t` years. We can solve for `q` separately for each group.
 
 ```julia
 t = 274 / 366                  # years observed
@@ -55,11 +59,11 @@ died = [2 / 75, 2 / 25]        # share of each group that died
 unpooled = 1 .- (1 .- died) .^ (1 / t)
 ```
 
-For annual probability `q`, the probability over `t` years is `1 - (1 - q)^t`. Inverting this formula gives separate annual estimates of about 3.55% and 10.54%. The shortcut works here because all windows have the same length. Keep individual rows when exposures differ. The common intensity from step 2 answers a different question.
+The separate annual estimates are about 3.55% and 10.54%. This shortcut requires equal observation periods. Keep individual rows when exposures differ.
 
-## 4. Share information on the log-odds scale
+## How the groups share experience
 
-The file you included defines this model. Read it to see where the package likelihood enters Turing.
+Here's the model we loaded from `study.jl`. Both groups help estimate `center`, the typical log odds of death, and `spread`, how much groups vary around that center. A small spread pulls the estimated probabilities closer together.
 
 ```julia
 @model function pooled_probability(rows, n_groups)
@@ -75,12 +79,11 @@ The file you included defines this model. Read it to see where the package likel
 end
 ```
 
-- `center` is the shared center of group log odds. Its prior is centered at −3, which corresponds to a probability of about 4.7%.
-- `spread` controls how much the groups can differ. The exponential prior has mean 0.5. With only two groups, check sensitivity to this choice.
-- `z` gives each group a standard normal deviation. The inverse logit maps each resulting log odds to a probability. Group identifiers must index `annual_q`, here 1 and 2.
-- The callback supplies an annual probability for each row. The package handles partial years. The named `loglikelihood` contribution keeps the likelihood separate from the prior.
+The `~` lines specify the priors. A value of −3, the prior mean for `center`, corresponds to a probability of about 4.7%. The exponential prior for `spread` has mean 0.5. For each group we multiply a standard normal draw `z` by `spread` and add it to `center`. The inverse logit converts those log odds to an annual probability.
 
-## 5. Sample and inspect the fit
+Group IDs must index `annual_q`, here 1 and 2. The `do` block picks the group probability for each row. `study_loglikelihood` adjusts for partial years, and `loglikelihood` keeps the data contribution separate from the prior. Building the rows outside the model saves repeating the date calculations at every draw.
+
+## Sampling diagnostics
 
 ```julia
 model = pooled_probability(binary, 2)
@@ -98,27 +101,34 @@ display(Turing.summarystats(chains))
 sum(chains[:numerical_error])
 ```
 
-Check for divergent transitions, agreement among chains (`rhat` near one), effective sample sizes for the center and tails, and small Monte Carlo errors relative to the precision you need. Investigate warnings before interpreting estimates. In one run there were no numerical errors and all four parameter estimates of `rhat` were below 1.01.
+Investigate warnings before using the estimates.
 
-## 6. Recover and interpret annual probabilities
+- A *divergence* means the sampler lost numerical accuracy and may have missed part of the posterior. Check `numerical_error`.
+- `rhat` near one suggests the chains agree.
+- The *effective sample size* estimates how many independent draws would give comparable precision. Check both the center and tails of the distribution.
+- Monte Carlo error measures uncertainty from using a finite number of draws. It should be small relative to the precision you need.
 
-`Turing.returned` evaluates the model's return value at each posterior draw. Transform each draw to a probability before taking means and quantiles. The helper `group_estimates` combines iterations and chains and returns the mean and central 95% interval for each group.
+One run had no numerical errors and all four `rhat` values were below 1.01.
+
+## Annual probabilities and death counts
+
+At each draw, `Turing.returned` evaluates the model's return value, the two annual probabilities. This puts the draws on the probability scale before we take means and quantiles. `group_estimates` combines iterations and chains to give each group's mean and central 95% credible interval.
 
 ```julia
 probabilities = Turing.returned(model, chains)
 group_estimates(probabilities)
 ```
 
-Illustrative results from four chains with 2,000 retained draws each are shown below.
+Here are results from four chains with 2,000 retained draws each.
 
 | Group | Deaths by September 30 | Separate annual estimate | Pooled posterior mean | 95% credible interval |
 |:---|---:|---:|---:|---:|
 | 1 | 2 of 75 | 3.55% | 4.88% | 1.36%–10.38% |
 | 2 | 2 of 25 | 10.54% | 6.40% | 1.80%–15.90% |
 
-The smaller group moves further toward the shared center. Both intervals are wide. With only two deaths per group, the apparent difference in annual probabilities is uncertain.
+The smaller group's estimate moves further toward the shared center. Two deaths per group leave considerable uncertainty about the difference. Since we have only two groups, try another prior for `spread` and see how much the results change.
 
-As a final check, simulate new death counts for the same two groups. Each draw uses a new probability from the fitted model and a new binomial count.
+Would the fitted model often produce counts like ours? For each draw, convert the annual probabilities back to the study period and simulate a binomial death count per group.
 
 ```julia
 rng = Xoshiro(83)
@@ -132,8 +142,8 @@ for (group, lives) in enumerate([75, 25])
 end
 ```
 
-In this run, the central 95% predictive ranges were 0–8 deaths for group 1 and 0–4 for group 2. Both include the two observed deaths. Unusual counts can signal a poor fit. With so few events, this check alone cannot establish that the model is adequate. Try changing the spread prior and repeating the fit.
+The central 95% predictive ranges in this run were 0–8 deaths for group 1 and 0–4 for group 2. Both include the two deaths we saw. Unusual counts can reveal a poor fit, but so few events give us little power to detect one.
 
-To run the two fits together from the repository root, use `julia --project=examples/turing examples/turing/study.jl`. The separate checks compare likelihoods and derivatives with analytical values and verify that summaries use all chains.
+From the repository root, `julia --project=examples/turing examples/turing/study.jl` runs both fits. The separate checks compare likelihoods and derivatives with analytical values and verify that summaries include every chain.
 
-Next, [Model each policy from issue](inception.md) fits mortality and lapse hazards from issue for every policy in one model.
+[Model each policy from issue](inception.md) fits mortality and lapse together.

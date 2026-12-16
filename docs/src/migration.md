@@ -1,6 +1,6 @@
 # Migrating from 2.x
 
-Version 3 requires Julia 1.10 or later. Choose an observation model explicitly, then reuse the same study for individual policies and census tables. Dates in the census and study window remain inclusive.
+Version 3 requires Julia 1.10 or later. Define one `Study` with an explicit observation model for individual policies or a census. Input dates remain inclusive.
 
 | In 2.x | In 3.x |
 |:---|:---|
@@ -12,11 +12,20 @@ Version 3 requires Julia 1.10 or later. Choose an observation model explicitly, 
 | `Dates.value(r.to - r.from) + 1` | `Dates.value(r.until - r.from)` |
 | `r.policy_timestep` | `r.policy_year` for years, or `policy_step(period, issue, r.from)` for other policy periods |
 
-Choose `AnnualProbability()` to continue target events through the current interval. `IntervalProbability()` does the same, but takes the probability for each row in place of an annual probability. Choose `EventIntensity()` to stop at the recorded exit date. Identify the target event in each model so that `actual` counts it. The other exits always stop on their recorded date. Study end caps every interval, including continued events. Disabling right partials excludes an incomplete period for every outcome.
+## Which exits count?
 
-Totals can change when you move from 2.x. In 2.0.2, continued exposure could run past the study end. A policy that ended in its first interval got the whole interval, even without continued exposure. Version 3 stops in both cases.
+In `exposure`, set `event = true` for the target decrement. The default, `event = false`, gives `actual = 0` and stops exposure at exit.
 
-For example, suppose you used `exposure(ExperienceAnalysis.Anniversary(Year(1)), issue, stop, true; study_end = cutoff)` for a death.
+- `AnnualProbability()` and `IntervalProbability()` continue exposure through the interval. Supply an annual probability or the row's probability, respectively.
+- `EventIntensity()` counts through the exit day.
+
+## Changes to exposure totals
+
+In 2.0.2, continued exposure could run past study end. Exits in the first interval got the full interval even with `continued_exposure = false`. Version 3 applies the exit rule from the start and caps exposure at `study_end`.
+
+Both partial flags still default to `true`. `right_partials = false` excludes intervals scheduled to end after `study_end`, even for earlier deaths.
+
+For a death, this replaces `exposure(ExperienceAnalysis.Anniversary(Year(1)), issue, stop, true; study_end = cutoff)`.
 
 ```@example migration
 using Dates, DataFrames, ExperienceAnalysis
@@ -33,7 +42,7 @@ r = only(exposure(study, Date(2025, 1, 1), Date(2025, 3, 31); event = true))
 (from = r.from, to = r.until - Day(1), policy_timestep = r.policy_year)
 ```
 
-For a vector of event flags, use a census column. The original columns stay on each row. Rename any that conflict with `from`, `until`, `policy_year`, `exposure`, `actual`, `model` or `expected`.
+Put a vector of flags in the census column `event`. Output rows retain census columns, so rename any called `from`, `until`, `policy_year`, `exposure`, `actual`, `model` or `expected`.
 
 ```@example migration
 census = DataFrame(

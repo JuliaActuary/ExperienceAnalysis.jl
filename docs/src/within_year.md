@@ -1,26 +1,19 @@
 # Choose how deaths fall within a year
 
-A mortality table gives one probability for each year of age. An exposure row often covers only part of that year, so you need an assumption about when deaths occur. `AnnualProbability()` assumes a constant force. With `IntervalProbability()` you choose the assumption: you supply the probability for each row's own dates.
+For a policy with a March 1 anniversary, a calendar year study needs the probability of death between January 1 and March 1, given survival to January 1. How do we get that probability from a table that gives one rate for the whole policy year?
 
-[MortalityTables.jl](https://github.com/JuliaActuary/MortalityTables.jl) has three assumptions. `UniformDeaths()` spreads deaths evenly over the year. `ConstantForce()` keeps the force of mortality constant. `Balducci()` makes the force fall during the year. This tutorial uses them with a select table and compares the expected deaths.
+`AnnualProbability()` assumes a constant force of mortality within each row. If your valuation assumes uniform deaths and you want the study to match, use `IntervalProbability()` and supply the probability for each row through `expected`.
 
-Use this method in either of these cases:
+## A calendar year study
 
-- Annual rates are high and the study cuts many policy years short. At `q = 0.01`, uniform deaths and Balducci are each within about 0.5% of a constant force. [Events in a partial policy year](statistics.md#Events-in-a-partial-policy-year) measures the difference at `q = 0.3`.
-- Your expected deaths must match another model, such as a valuation that uses uniform deaths.
-
-For other studies, `AnnualProbability()` is simpler and needs no table package.
-
-## Set up the study
-
-Add MortalityTables.jl to your environment. ExperienceAnalysis itself does not need it.
+For this example, add [MortalityTables.jl](https://github.com/JuliaActuary/MortalityTables.jl) to your [Julia environment](index.md#Set-up-Julia). ExperienceAnalysis doesn't require it for `AnnualProbability()`.
 
 ```julia
 using Pkg
 Pkg.add("MortalityTables")
 ```
 
-The census has four policies on older lives. The study covers calendar year 2024 and splits at policy anniversaries and January 1.
+Our census has four policies on older lives. The first is the one with the March 1 anniversary.
 
 ```@example within
 using Dates, DataFrames, ExperienceAnalysis, MortalityTables
@@ -43,6 +36,8 @@ census = DataFrame(
 )
 ```
 
+Splitting at anniversaries and January 1 lets us apply the right policy year rate to each part of 2024.
+
 ```@example within
 study = Study(
     Split(Anniversary(Year(1)), Calendar(Year(1))),
@@ -53,9 +48,11 @@ study = Study(
 nothing # hide
 ```
 
-## Calculate the probability for each row
+## From dates to ages
 
-A row gives the dates `from` and `until`. Convert both to ages, then call `decrement` from MortalityTables. It returns the probability of death between two ages, given survival to the first.
+In a select table, the rate depends on age at issue and time since issue. `table.select[r.issue_age]` gives the rates for one issue age, indexed by attained age. For a table without a select period, use `table.ultimate`.
+
+Our table uses age nearest birthday (ANB) at issue. We add the time since issue to that age on the `from` and `until` dates. `decrement` then gives the probability of death between the two ages, given survival to the first.
 
 ```@example within
 function age_at(r, date)
@@ -70,11 +67,9 @@ end
 nothing # hide
 ```
 
-In `age_at`, `yearfrac` gives the years from issue to a date. `ActualActualPolicy` divides the days by the days in the policy year, 365 or 366, so the age increases by exactly 1 on each policy anniversary. It is also the default day count of a `Study`. See [Count days as years](intervals.md#Count-days-as-years).
+We pass `ActualActualPolicy` to `yearfrac` to match the study's [default day count](intervals.md#Count-days-as-years). It divides days by the length of each policy year, 365 or 366, so age increases by exactly 1 between anniversaries. If your census uses different names for `issue_date` and `issue_age`, change them in these functions too.
 
-In a select table, rates depend on issue age and time since issue. `table.select[r.issue_age]` gives the rates for one issue age, indexed by attained age. For a table without a select period, use `table.ultimate`. In the row function, use your own census column names in place of `issue_date` and `issue_age`.
-
-Pass the function to `expected`:
+We'll start with `UniformDeaths()`, which spreads deaths evenly over the year.
 
 ```@example within
 is_death(policy) = policy.status == :death
@@ -88,11 +83,11 @@ select(
 )
 ```
 
-`IntervalProbability()` uses the probability as the expected deaths for the row. It does not convert it again for the length of the row. The `exposure` column is still in years, and a death still counts through the end of its row.
+`IntervalProbability()` puts the value returned by `uniform` directly into `expected`. The probability already accounts for the dates. If you supply `expected = 0.1`, every row gets 0.1 regardless of length, so use a function when the periods differ.
 
-## Compare the assumptions
+## Comparing the three assumptions
 
-Write one function for each assumption, then evaluate all three on the same rows:
+`ConstantForce()` holds the force of mortality steady throughout the year. Under `Balducci()` it falls as the year progresses. We can compare the three on the same rows. The dot in `uniform.(rows)` applies `uniform` to each row in turn.
 
 ```@example within
 constant(r) = death_probability(r, ConstantForce())
@@ -107,9 +102,7 @@ comparison.balducci = balducci.(rows)
 comparison
 ```
 
-Uniform deaths give a higher probability to a row at the end of the policy year, such as the first row, and a lower one to a row at the start, such as the fifth row. Balducci does the reverse.
-
-A calendar year study has both kinds of row, so most of the difference cancels. The totals are within about 0.5% of each other:
+In the first row we're near the end of the policy year. Uniform deaths give a higher probability than a constant force, and Balducci gives a lower one. In the fifth row, just after the anniversary on policy 3, the order reverses.
 
 ```@example within
 @assert round.([sum(comparison.uniform), sum(comparison.constant), sum(comparison.balducci)]; digits=4) == [0.4556, 0.4544, 0.4532] # hide
@@ -123,9 +116,9 @@ DataFrame(
 )
 ```
 
-The difference does not cancel when most policies enter or leave the study at the same point in the policy year.
+The totals are within about 0.5% of one another because the differences largely cancel here. You may see less cancellation if most policies enter or leave at the same point in the policy year.
 
-The constant force total is the same as the total from `AnnualProbability()` with the annual rate:
+As a check, we can supply the annual rates to `AnnualProbability()`. We should recover the constant force result on every row.
 
 ```@example within
 annual_study = Study(
@@ -151,9 +144,9 @@ annual_rows = exposure_table(
 sum(r.expected for r in annual_rows)
 ```
 
-## Why the row needs the policy's dates
+## Two policies with the same exposure
 
-Take two open policies, issued on January 1 and July 1, 2025, and a study of the last six months of 2025. Both have one row with the same dates and the same exposure. The first is in the second half of its policy year, and the second is in the first half.
+Suppose we observe two policies for the last six months of 2025. The policy issued January 1, 2025 is in the second half of its policy year. The one issued July 1, 2025 is in the first half. Their exposure dates are identical.
 
 ```@example within
 two_policies = DataFrame(
@@ -171,7 +164,7 @@ half_rows = exposure_table(half_year, two_policies; event = nothing)
 select(DataFrame(half_rows), :issue_date, :from, :until, :exposure)
 ```
 
-Use an annual rate of 0.3 for both, and compare the probabilities:
+To make the difference easy to see, we'll use an annual rate of 0.3 for both.
 
 ```@example within
 high_rate = UltimateMortality([0.3]; start_age = 0)
@@ -190,13 +183,13 @@ halves.balducci = [half_probability(r, Balducci()) for r in half_rows]
 halves
 ```
 
-Only a constant force gives both policies the same probability. This is why `AnnualProbability()` can work from the length of a row alone, and why the other assumptions need the issue date from the census.
+Under uniform deaths, we expect equal numbers of deaths in equal periods for a group followed from issue. Fewer people are still alive later in the year, so each survivor faces a higher probability of death over the same length of time. That's why the January policy has the higher probability here. Balducci reverses the order. Only a constant force lets us use the annual rate and exposure alone.
 
-## Choose the age basis
+The choice matters most at high rates. At `q = 0.01`, the half-year probabilities under uniform deaths and Balducci each differ by about 0.25% from the constant force probability. See [Events in a partial policy year](statistics.md#Events-in-a-partial-policy-year) for the effect on A/E at `q = 0.3`.
 
-The function `age_at` must match the table. This table uses age nearest birthday (ANB) at issue, and each rate applies to one policy year. So the age increases on the policy anniversary, as in `age_at`.
+## When rates change on birthdays
 
-For a table based on actual birthdays, measure the age from the birth date:
+If the table uses actual birthdays, measure age from birth instead of adding duration to issue age.
 
 ```@example within
 function age_from_birth(birth_date, date)
@@ -207,18 +200,18 @@ end
 age_from_birth(Date(1940, 7, 1), Date(2025, 1, 1))
 ```
 
-A row can then cross a birthday. `decrement` uses the rate for each part, so you do not need to split the row there.
+When a row spans a birthday, `decrement` uses the appropriate rate on each side. You can keep the row intact.
 
-## Match a LifeContingencies model
+## Checking survival against a valuation
 
-[LifeContingencies.jl](https://github.com/JuliaActuary/LifeContingencies.jl) uses the same assumption types. A `SingleLife` uses `UniformDeaths()` unless you choose another. For a policy that stays in force, multiply `1 - expected` over its rows to get its survival over the study:
+Policy 1 stayed in force throughout 2024. To get its probability of surviving the year, multiply the conditional survival probabilities, `1 - expected`, across its rows.
 
 ```@example within
 policy_rows = filter(r -> r.policy_id == 1, rows)
 prod(1 - r.expected for r in policy_rows)
 ```
 
-Add the package with `Pkg.add("LifeContingencies")`. It gives the same survival for the life, from its age on January 1, 2024 to its age on January 1, 2025:
+[LifeContingencies.jl](https://github.com/JuliaActuary/LifeContingencies.jl) uses the same assumptions, with `UniformDeaths()` as the default for a `SingleLife`. Add it with `Pkg.add("LifeContingencies")`. We should get the same survival probability from January 1, 2024 to January 1, 2025. Here we pass the time since issue on each date.
 
 ```@example within
 import LifeContingencies
@@ -236,9 +229,9 @@ survival_2024 = LifeContingencies.survival(
 survival_2024 # hide
 ```
 
-## Use the rows in a likelihood
+## Using the probabilities in a likelihood
 
-[`study_loglikelihood`](@ref) takes the probability for each row as a function or a column. It adds `log(p)` for a death and `log(1 - p)` for a row without one.
+For a row with probability `p`, [`study_loglikelihood`](@ref) adds `log(p)` for a death and `log(1 - p)` otherwise.
 
 ```@example within
 @assert study_loglikelihood(uniform, rows) ≈ study_loglikelihood(:expected, rows) # hide
@@ -246,12 +239,14 @@ survival_2024 # hide
 study_loglikelihood(uniform, rows)
 ```
 
-The probabilities are already in the `expected` column, so `study_loglikelihood(:expected, rows)` gives the same value. Use `:expected` only with `IntervalProbability()` rows. For the other models, pass the annual probability or intensity.
+The call `study_loglikelihood(:expected, rows)` gives the same result because `expected` already contains the probabilities. Use `:expected` this way only with `IntervalProbability()`. The other models require an annual probability or intensity.
 
-## Limits
+## Exposure and the timing of exits
 
-- **A number applies to every row.** `expected = 0.1` gives each row a probability of 0.1, whatever its length. Use a function when the rows have different lengths.
-- **Industry exposure rules.** The Society of Actuaries (SOA) and its Individual Life Experience Committee (ILEC) count a death's exposure to the next policy anniversary. `Balducci()` changes the probability, not the exposure. A death's exposure still stops at the end of the row or the study. See [Events in a partial policy year](statistics.md#Events-in-a-partial-policy-year).
-- **Lapses.** A lapse still stops on its recorded date. As with `AnnualProbability()`, the expected deaths are approximate when lapses and deaths compete within a row.
-- **Rates that change within a year.** Each assumption spreads one rate over one year of age. If a rate changes on another date, such as an improvement factor on January 1, use `AnnualProbability()` and split there.
-- **Recorded dates of death.** These are not used within a row. Use `EventIntensity()` to model the time until death, or [model each policy from issue](inception.md) for a force that rises with age.
+All three assumptions give the same exposure. A death gets exposure through the end of its row, capped at study end. `Balducci()` changes the probability but won't reproduce the [exposure rule](statistics.md#Events-in-a-partial-policy-year) of the Society of Actuaries (SOA) and its Individual Life Experience Committee (ILEC), which continues exposure to the next policy anniversary.
+
+As with `AnnualProbability()`, a lapse ends exposure on its recorded date. Expected deaths are approximate when lapses and deaths compete within a row.
+
+Each assumption distributes one annual rate over a year of age. If mortality improvement changes the rate on January 1, split there and use `AnnualProbability()`.
+
+Neither probability model uses the timing of death within the row. To use it, choose `EventIntensity()` or [model each policy from issue](inception.md) for mortality that rises with age.

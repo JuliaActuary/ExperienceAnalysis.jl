@@ -36,16 +36,21 @@ end
     exposure_table(study, census; issue=:issue_date, termination=:end_date,
                    event=:event, expected=nothing)
 
-Apply [`exposure`](@ref) to one census row per policy spell. Accept a Tables.jl
-source and retain its columns alongside the exposure fields and optionally
-`expected` events. Those output names are reserved.
+Supply a Tables.jl census with one row per continuous period of coverage.
+Each [`exposure`](@ref) row retains the census columns. The names `from`, `until`,
+`policy_year`, `exposure`, `actual`, `model` and `expected` are reserved.
 
-`event` is a Boolean column name, a predicate on a census row or `nothing` for
-a study without terminating events. Supply `expected` as a number, a column
-name or a function of the expanded row. `AnnualProbability()` converts an
-annual probability q to 1 − (1 − q)^exposure. `IntervalProbability()` uses the
-probability for the row unchanged. `EventIntensity()` multiplies an annual
-intensity by exposure. Omit `expected` for observed experience.
+`issue` and `termination` name the date columns. For `event`, name a Boolean
+column, pass a function returning a Boolean for each census row, or use
+`nothing` to count no exits.
+
+Omit `expected` for observed experience alone. To add an `expected` column
+of event counts, supply a rate as a number, column name or function of
+the exposure row.
+
+- `AnnualProbability()` converts annual probability q to 1 − (1 − q)^exposure.
+- `IntervalProbability()` uses the row probability unchanged.
+- `EventIntensity()` multiplies annual intensity by exposure.
 """
 function exposure_table(study::Study, census; issue::Symbol=:issue_date,
                         termination::Symbol=:end_date, event=:event, expected=nothing)

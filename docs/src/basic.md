@@ -1,12 +1,12 @@
-# Basic tutorial — a mortality study
+# A mortality study by count and by amount
 
-**How many deaths did we observe compared with the number our assumptions predicted?** Work through a three-policy census for 2024. Calculate A/E by count and by benefit amount, then reconcile the results by policy year. The last section shows how to reuse the census for withdrawals.
+Of the three policies in our 2024 mortality study, only the smallest had a death claim. We'd expect the actual-to-expected ratio (A/E) to be lower by amount than by count. Let's work out how much lower.
 
-After [setting up Julia](index.md), run the blocks in order. The numbers are deliberately small so you can check the calculations by hand.
+To follow along, [set up Julia](index.md#Set-up-Julia) and run the examples in order.
 
-## 1. Describe the policies
+## The census
 
-Use one row per continuous period of coverage. The first policy ends in death, the second lapses and the third is still active. `face` is the benefit amount and `q` is an annual death probability expressed as a decimal.
+Two of the policies were issued at age 55 on January 1, 2024. They have the same annual probability of death, `q`, but different face amounts. The third policy was issued a year earlier at age 60 and is still in force.
 
 ```@example basic
 using Dates, DataFrames, ExperienceAnalysis
@@ -22,11 +22,13 @@ census = DataFrame(
 )
 ```
 
-Use `Date` values for issue and the **last observed day**. Use `missing` for a policy still active at the end of the study. The census can be a DataFrame or any other Tables.jl source. If your date columns are named `issued` and `exit`, pass `issue = :issued` and `termination = :exit` to `exposure_table`.
+Use one census row per continuous period of coverage. The issue date and the last observed day are Julia `Date` values. For a policy still in force at the end of the study, enter `missing` for the end date.
 
-## 2. Define the study and inspect the rows
+If your date columns are called `issued` and `exit`, pass `issue = :issued` and `termination = :exit` to `exposure_table`.
 
-We have annual probabilities, so use `AnnualProbability()`. Split at policy anniversaries and restrict observation to calendar year 2024.
+## Exposure in the year of death or lapse
+
+All three policies have January 1 anniversaries, so each contributes just one row to our study of 2024. We'll use `AnnualProbability()` to calculate expected deaths from the annual probabilities in our census.
 
 ```@example basic
 study = Study(
@@ -38,7 +40,7 @@ study = Study(
 nothing # hide
 ```
 
-Split the census into rows. `event` identifies death as the target event, so a lapse ends coverage without counting as a death. `expected` names the column of annual probabilities.
+Both a death and a lapse end coverage, so the end date alone can't tell us whether to count a claim. We give `exposure_table` a function, `is_death`, that checks each policy's `status` and returns `true` only for a death. The `:q` in `expected = :q` names the column that holds our assumptions.
 
 ```@example basic
 is_death(policy) = policy.status == :death
@@ -54,21 +56,22 @@ select(
 )
 ```
 
-Each output row retains the source columns. Check `end_date` against `until`. The first is the recorded exit date. The second is the first day **after** the row.
+Look at the two dates for policy 1. The `end_date` is March 31, the date of death. Since we're counting deaths during 2024, this death gets 1 year of exposure and 0.0396 expected deaths. That puts `until` at January 1, 2025, the first day *after* the exposure period.
 
-| Policy | Why the row ends where it does | Exposure | Expected deaths |
-|:---|:---|---:|---:|
-| 1 | A death counts through the end of the observed policy year | 1 | 0.0396 |
-| 2 | Lapse stops exposure after July 1, day 183 of 366 | 0.5 | 0.0200 |
-| 3 | Study end cuts off the active policy in its second policy year | 1 | 0.0400 |
+For policy 2 we can follow the insured only through July 1, the day of lapse. That's day 183 of 366, so the exposure is 0.5.
 
-`AnnualProbability()` assumes a constant force of mortality within the row, so survival over `t` years is `(1 - q)^t`. For half a year that is `sqrt(1 - 0.0396) = 0.98`, and the probability of death is 0.02. The `expected` column already includes this adjustment. Do not multiply it by exposure again.
+Why does half a year give us 0.0200 expected deaths? `AnnualProbability()` assumes a constant force of mortality within each row, so the probability of surviving `t` years is `(1 - q)^t`. For half a year we get `sqrt(1 - 0.0396) = 0.98`, leaving a probability of death of 0.02. The `expected` column already reflects the length of the period. **Don't multiply it by exposure again.**
 
-## 3. Calculate A/E by count and by amount
+Policy 3 contributes 1 full year of exposure and 0.0400 expected deaths. Its issue date puts it in policy year 2.
 
-`experience_summary` returns one row per group. Without grouping there is one row for the whole portfolio.
+!!! warning "Counting deaths"
+    `exposure_table` copies the census columns to every exposure row for a policy. If a policy spans several years, `status` can say `:death` on every row. Sum `actual` to count the death once.
 
-By count:
+    If you omit `event`, `exposure_table` looks for a Boolean column named `event`. When you use `exposure` for a single policy, the default is `event = false`. Without `event = true`, a death in this study would be treated like a lapse.
+
+## A/E by count and by amount
+
+Adding the three entries in `expected` gives 0.0996. Dividing one death by 0.0996 gives an A/E of 10.04, or about 1,004% of expected. Here's the same calculation with `experience_summary`.
 
 ```@example basic
 counts = only(experience_summary(rows)) # hide
@@ -77,7 +80,13 @@ counts = only(experience_summary(rows)) # hide
 DataFrame(experience_summary(rows))
 ```
 
-By amount, `weight = :face` multiplies `actual`, `expected` and `exposure` by the benefit amount. `events` still counts deaths:
+The `ae` column gives our A/E. For the observed `rate`, we divide one death by 2.5 years of exposure. You can still calculate `rate` if you omit `expected` or if expected deaths sum to zero. In either case, `ae` will be `missing`.
+
+To calculate expected benefits, multiply each policy's expected deaths by its face amount and add the results.
+
+`100_000 * 0.0396 + 150_000 * 0.02 + 200_000 * 0.04 = 14_960`
+
+`weight = :face` applies the face amount to `actual`, `expected` and `exposure` on each row before adding them up.
 
 ```@example basic
 amounts = only(experience_summary(rows; weight=:face)) # hide
@@ -86,14 +95,13 @@ amounts = only(experience_summary(rows; weight=:face)) # hide
 DataFrame(experience_summary(rows; weight = :face))
 ```
 
-- **By count**, one death divided by 0.0996 expected deaths gives A/E of 10.04, or about 1,004% of expected. The observed `rate` is a different quantity, one death divided by 2.5 exposure years.
-- **By amount**, expected benefits are `100_000 * 0.0396 + 150_000 * 0.02 + 200_000 * 0.04 = 14_960`. The actual benefit of 100,000 gives A/E of 6.68. The death occurred on the smallest policy, which explains the lower amount ratio.
+The claim was for 100,000 against 14,960 expected, giving an A/E of 6.68 by amount. The larger policies carry more weight in the denominator, while the claim in the numerator is for the smallest face amount. That explains the drop from 10.04 by count.
 
-One event drives both ratios. This tiny example gives little evidence about a long-run assumption. `events` always counts unweighted events. A/E is `missing` when expectations are absent or sum to zero.
+Even with weights, `events` still counts claims. With just one claim, neither ratio tells us much about long-term mortality. The package accepts Poisson confidence limits only for unweighted counts.
 
-## 4. Reconcile groups to the portfolio
+## A/E by issue age and policy year
 
-Group by issue age and policy year. Add the numerators and denominators separately to recover portfolio A/E. A simple average of group ratios gives equal influence to groups with different expected counts.
+With `by = (:issue_age, :policy_year)` we get two groups. The policies issued at age 55 are in policy year 1, and the policy issued at age 60 is in policy year 2.
 
 ```@example basic
 groups = DataFrame(experience_summary(rows; by = (:issue_age, :policy_year)))
@@ -101,13 +109,13 @@ groups = DataFrame(experience_summary(rows; by = (:issue_age, :policy_year)))
 groups # hide
 ```
 
-The totals give the A/E from section 3:
+The second group had no deaths, but it accounts for 0.0400 of our 0.0996 expected deaths. Averaging the two A/E ratios would give each group equal weight. To recover the portfolio A/E of 10.04, add the actual deaths and the expected deaths separately before dividing.
 
 ```@example basic
 sum(groups.actual) / sum(groups.expected)
 ```
 
-Use the same grouping keys and weights when reconciling benefit amounts.
+For the same check by amount, keep the grouping and add `weight = :face`. The two groups should account for 100,000 in claims and 14,960 in expected benefits.
 
 ```@example basic
 benefits = experience_summary(
@@ -120,7 +128,11 @@ benefits = experience_summary(
 DataFrame(benefits)
 ```
 
-A function can supply a rate for each output row. For example, look up the annual probability by issue age and duration, then report results by attained age. This age convention assumes ages advance on policy anniversaries.
+## Looking up rates by duration
+
+So far we've kept `q` on the census. That works here because we see each policy in only one policy year. In a longer study, a policy can have a different mortality assumption each year.
+
+The Julia dictionary `rates` below holds the same annual probabilities as the census. We give `expected` a function that looks up the rate for each exposure row. That row has both the issue age from the census and the policy year that `exposure_table` calculated.
 
 ```@example basic
 # (issue age, policy year) => annual probability of death
@@ -135,7 +147,7 @@ revised = exposure_table(study, census; event = is_death, expected = annual_q)
 nothing # hide
 ```
 
-`by` also accepts a function. It returns a named tuple with the groups:
+We can look up rates by issue age and duration and still report by attained age. Here we assume that age increases on each policy anniversary, so attained age in policy year 1 equals issue age.
 
 ```@example basic
 by_attained_age(r) = (attained_age = r.issue_age + r.policy_year - 1,)
@@ -143,9 +155,13 @@ by_attained_age(r) = (attained_age = r.issue_age + r.policy_year - 1,)
 DataFrame(experience_summary(revised; by = by_attained_age))
 ```
 
-## 5. Study withdrawals (optional)
+The comma after the age calculation makes the result a named tuple with one field, `attained_age`. That's the name of the new column in the summary.
 
-Use the same census with actual time at risk. `event = nothing` means no terminating event is counted. One withdrawal occurs on the day of lapse.
+## Withdrawals
+
+The mortality study gave policy 1 exposure through December even though the insured died in March. Those dates would allow a withdrawal after death, so `transaction_summary` rejects rows made with a probability model.
+
+We'll use the same census with `EventIntensity()` to count only the time through death or lapse. We set `event = nothing` because we're counting withdrawals, which can happen more than once and come from a separate table.
 
 ```@example basic
 risk_study = Study(
@@ -157,6 +173,8 @@ risk_study = Study(
 at_risk = exposure_table(risk_study, census; event = nothing)
 nothing # hide
 ```
+
+Policy 2 had two withdrawals, one on January 2 and another on July 1, the day it lapsed. `transaction_summary` matches each withdrawal to an exposure period by policy ID and date.
 
 ```@example basic
 withdrawals = DataFrame(
@@ -175,18 +193,12 @@ select(
 )
 ```
 
-Two transactions total 500. Only one of three intervals has activity, so utilization is one third. Frequency divides the two transactions by the total time at risk. The July 1 withdrawal matches because coverage includes that day. A July 2 withdrawal would fail to match. Use `unmatched = :ignore` only if you intend to discard unmatched transactions. Overlapping intervals for the same policy are rejected.
+July 1 still counts as a day of coverage, so both withdrawals match. A withdrawal on July 2 would raise an error. Use `unmatched = :ignore` only if you intend to discard unmatched transactions. The function also rejects overlapping periods for the same policy ID.
 
-## Checks for your own census
+The two withdrawals total 500. For `frequency` we divide the number of withdrawals by the total years at risk across all three policies. `utilization` is the share of periods with any withdrawals. Both withdrawals fell in the same period, so utilization is one third.
 
-| Symptom | What to check |
-|:---|:---|
-| An open policy raises an error | Provide a finite `study_end`. A target event also needs an observed end date. |
-| One death appears on multiple rows | Sum `actual`. The original `status` column repeats on all intervals for the policy. |
-| A policy contributes no rows | Check whether it overlaps the study and whether partial intervals were excluded. |
-| A/E is missing | Pass `expected`, and check that the group has positive expected events. |
-| A count interval fails with `weight = :face` | Request count inference on the unweighted study. Face amounts are measured in currency. |
+## Checking your own data
 
-## Next steps
+If a policy contributes no rows, compare its coverage dates with the [study dates](intervals.md#Study-dates) and check whether you've excluded [partial periods](intervals.md#Continuation-and-partials). A policy with a `missing` end date needs a finite `study_end`. If you flag a death, you also need to supply its date.
 
-Try the [Bayesian tutorial](bayesian.md) to quantify uncertainty with a prior. For other study designs, see [exposure conventions](intervals.md) and [statistical assumptions](statistics.md).
+For more on the assumptions behind A/E, see [Statistical assumptions](statistics.md). The [Bayesian mortality study](bayesian.md) shows how to combine experience with a prior when you have few deaths.

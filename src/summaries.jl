@@ -84,9 +84,10 @@ end
 """
     experience_totals(rows; weight=nothing)
 
-Reduce a batch to additive totals. Use `+` to combine disjoint batches of the
-same study in the same units, then call `experience_summary` or, for
-unweighted intensity data, `gamma_posterior`. An empty batch is the identity.
+Total one batch of exposure rows, optionally weighted by amount. Add
+disjoint batches of the same study and units with `+` before calling
+`experience_summary` or, for unweighted intensities, `gamma_posterior`.
+Empty batches add zero.
 """
 function experience_totals(rows; weight::W=nothing) where {W}
     total = zero(ExperienceTotals)
@@ -138,26 +139,24 @@ end
 """
     experience_summary(rows; by=(), weight=nothing, confidence=nothing, credibility=nothing)
 
-Summarize an exposure table or other table of positive exposure, integer
-actual counts and optional expected events. For a single summary you can
-also pass precomputed [`experience_totals`](@ref).
+Return one summary per group in order of first appearance. Supply a table
+with positive `exposure`, nonnegative integer `actual` counts and optional
+`expected` events, or [`experience_totals`](@ref) for a single summary.
 
-Group by a symbol, tuple of symbols
-or function returning a named tuple. Results follow first appearance.
+`by` accepts a symbol, a tuple of symbols or a function returning a named
+tuple. Each result includes the grouping columns and totals for `actual`,
+`expected` and `exposure`. To weight these totals by amount, pass `weight`
+as a column name or a function of each row. `events` always counts
+unweighted events.
 
-`events` counts unweighted actual events. `weight` names an amount column or
-computes one from a row. It scales actual, expected and exposure together.
-`rate` and `ae` divide totals by exposure and expected events respectively.
-Undefined ratios and unavailable expectations return `missing`.
+The summary gives `rate = actual / exposure` and `ae = actual / expected`.
+Undefined ratios and absent expectations give `missing`.
 
-`confidence=0.95` requests exact Poisson rate and A/E intervals under a fixed
-denominator assumption. Use `credibility=LimitedFluctuation()` or
-`credibility=BuhlmannStraub(k)` to blend observed and expected rates.
-Poisson intervals and limited fluctuation require unweighted counts.
-
-Each result has the group columns and `events`, `exposure`, `actual`, `expected`,
-`rate` and `ae`. `confidence` adds `rate_lower`, `rate_upper`, `ae_lower` and
-`ae_upper`. `credibility` adds `credibility` and `adjusted_rate`.
+`confidence=0.95` adds exact Poisson limits `rate_lower`, `rate_upper`,
+`ae_lower` and `ae_upper` with fixed denominators. `credibility=LimitedFluctuation()`
+or `credibility=BuhlmannStraub(k)` adds `credibility` and `adjusted_rate`,
+a blend of observed and expected rates. Poisson limits and limited
+fluctuation require unweighted counts.
 """
 function experience_summary(rows; by=(), weight=nothing, confidence=nothing,
                             credibility::Union{Nothing,LimitedFluctuation,BuhlmannStraub}=nothing)

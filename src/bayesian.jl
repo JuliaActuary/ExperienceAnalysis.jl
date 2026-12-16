@@ -19,19 +19,19 @@ end
 """
     study_loglikelihood(rate, rows)
 
-Log likelihood of unweighted `exposure_table` rows for a common rate,
-a rate column name, or a function of each row. The stored `model` selects
-the observation model. For `AnnualProbability()`, observe a Bernoulli outcome with
-probability `1 - (1 - q)^exposure`. For `IntervalProbability()`, the rate is the
-Bernoulli probability itself. For `EventIntensity()`, observe time at risk
-with log likelihood `actual * log(m) - m * exposure` up to a data-only constant.
+Return the log likelihood for unweighted `exposure_table` rows. Supply
+`rate` as a number, column name or function of a row. Each row's `model`
+determines how to use it.
 
-For a single intensity, pass unweighted [`experience_totals`](@ref) in place
-of rows to evaluate the same likelihood in constant time. Use rows for
-probability models and varying rates.
+- `AnnualProbability()` converts annual q to Bernoulli probability `1 - (1 - q)^exposure`.
+- `IntervalProbability()` takes the Bernoulli probability directly.
+- `EventIntensity()` uses annual intensity `m` and time at risk to give
+  `actual * log(m) - m * exposure` up to a data-only constant.
 
-Pass model parameters here after building the table once. A row function
-can use covariates and automatic differentiation, including inside Turing.
+For one common intensity, unweighted [`experience_totals`](@ref) give
+the same result in constant time. Keep rows for probabilities or varying
+rates. Build them once and vary parameters in the rate function, which
+can use covariates and automatic differentiation in Turing.
 """
 function study_loglikelihood(rate::F, rows) where {F}
     total = 0.0
@@ -56,16 +56,20 @@ end
 """
     gamma_posterior(rows; shape, rate, offset=:exposure, by=(), level=0.95)
 
-Update a Gamma prior independently for each group of unweighted `EventIntensity()`
-rows from `exposure_table` or their combined totals. Both prior and posterior use **shape and rate**.
-With `offset=:exposure` estimate an annual intensity. With `offset=:expected`
-estimate a common multiplier on the supplied baseline intensities (A/E).
+Update a Gamma prior using unweighted `EventIntensity()` rows from
+`exposure_table`. Use `by` to fit each group independently, or pass
+combined totals for a single update.
 
-Each result has the group columns, the totals `events` and `offset`, the posterior
-`shape`, `rate` and `mean`, and equal-tailed credible bounds `lower` and `upper`.
-For Distributions.jl use `Gamma(result.shape, inv(result.rate))` because its
-second argument is scale. For partial pooling or probability studies use
-[`study_loglikelihood`](@ref) in a custom model.
+- `offset=:exposure` estimates an annual intensity.
+- `offset=:expected` estimates a common A/E multiplier on baseline intensities.
+
+Each result includes grouping columns, total `events` and `offset`,
+posterior `shape`, `rate` and `mean`, and equal-tailed credible limits
+`lower` and `upper` at `level`.
+
+Both prior and posterior use **shape and rate**. Distributions.jl takes
+a scale, so use `Gamma(result.shape, inv(result.rate))`. For partial pooling
+or probability models use [`study_loglikelihood`](@ref) in a custom model.
 """
 function gamma_posterior(rows; shape, rate, offset::Symbol=:exposure, by=(), level=0.95)
     offset in (:exposure, :expected) || throw(ArgumentError("use :exposure or :expected"))

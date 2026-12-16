@@ -1,10 +1,10 @@
 # API reference
 
-Start with the [basic tutorial](basic.md) for a complete study. The functions below follow the order in which you would use them.
+For a complete example, see the [basic mortality study](basic.md).
 
 ## Study design
 
-Choose the observation model before building exposure. See [statistical assumptions](statistics.md) for the units expected by each model.
+The model determines [how much exposure to count and what rate to supply](statistics.md#Expected-events).
 
 ```@docs
 Study
@@ -15,7 +15,7 @@ EventIntensity
 
 ## Schedules and time
 
-See [exposure conventions](intervals.md) for combined schedules, leap years and partial intervals.
+See [exposure conventions](intervals.md) for partial periods, leap years and combined schedules.
 
 ```@docs
 Anniversary
@@ -26,7 +26,7 @@ policy_step
 ActualActualPolicy
 ```
 
-ExperienceAnalysis also exports `yearfrac`, `DayCount` and the day count conventions of [DayCounts.jl](https://juliafinance.github.io/DayCounts.jl/dev/): `Actual365Fixed`, `Actual360`, `ActualActualISDA`, `ActualActualICMA`, `Thirty360`, `ThirtyE360` and `ThirtyE360ISDA`.
+ExperienceAnalysis re-exports `yearfrac` and `DayCount` from [DayCounts.jl](https://juliafinance.github.io/DayCounts.jl/dev/), along with `Actual365Fixed`, `Actual360`, `ActualActualISDA`, `ActualActualICMA`, `Thirty360`, `ThirtyE360` and `ThirtyE360ISDA`.
 
 ## Policy and census exposure
 
@@ -47,7 +47,7 @@ credibility
 
 ## Bayesian inference
 
-Use the [Bayesian tutorial](bayesian.md) for exact updates and [Partial pooling with Turing](turing.md) for custom models.
+The [Bayesian tutorial](bayesian.md) shows an exact Gamma update. [Partial pooling with Turing](turing.md) uses the likelihood in a custom model.
 
 ```@docs
 gamma_posterior

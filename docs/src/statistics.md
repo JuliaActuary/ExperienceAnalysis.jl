@@ -2,20 +2,17 @@
 
 ## Expected events
 
-The model sets two things for each row: how much exposure counts, and how your rate becomes an expected number of events.
+Supply a rate in the `expected` argument of `exposure_table`. The `expected` column it returns gives the expected number of events for each row. Don't multiply that column by exposure again.
 
 ### Exposure of a row
 
-If the target event, such as a death, happens in the row, the model decides where exposure stops:
+For the event you're studying, `AnnualProbability()` and `IntervalProbability()` count exposure through the end of the interval. `EventIntensity()` counts through the event day.
 
-- `AnnualProbability()` and `IntervalProbability()` count to the end of the interval. See [Events in a partial policy year](#Events-in-a-partial-policy-year).
-- `EventIntensity()` counts through the day of the event.
-
-Any other exit, such as a lapse, stops exposure on its recorded day. No model counts exposure after the study end.
+All three models stop at the study end or on the day of a competing exit, such as a lapse in a mortality study. See [Events in a partial policy year](#Events-in-a-partial-policy-year) for the comparison with industry rules.
 
 ### From a rate to expected events
 
-You supply a rate in the `expected` argument of `exposure_table`. The `expected` column in the result is the expected number of events. Let `t` be the `exposure` of the row in years:
+Use the rate that matches the model. Here `t` is the row's `exposure` in years.
 
 | Model | Rate you supply | Expected events in the row |
 |:---|:---|:---|
@@ -25,7 +22,7 @@ You supply a rate in the `expected` argument of `exposure_table`. The `expected`
 
 ### One death under each model
 
-The insured dies on March 31 and the study ends on June 30. Each model gets the same assumption, a constant intensity of 0.04 per year, in the form it needs:
+For a March 31 death in a study ending June 30, the probability models count 181 days and the intensity model counts 90. All three calculations below assume a constant intensity of 0.04 per year.
 
 ```@example rates
 using Dates, DataFrames, ExperienceAnalysis
@@ -56,25 +53,26 @@ deaths = [
 select(DataFrame(deaths), :model, :until, :exposure, :actual, :expected)
 ```
 
-The probability models count all 181 days to the study end, although the insured died in March. The intensity model counts 90 days.
-
 ### Points to check
 
-- **Constant force.** `AnnualProbability()` uses a constant force within each row. For uniform deaths or another assumption, calculate `p` for each row and use `IntervalProbability()`. See [Choose how deaths fall within a year](within_year.md).
-- **Rates that change.** With `AnnualProbability()` and `EventIntensity()`, start a new row wherever the rate changes.
-- **Observed rate.** The `rate` in a summary is `actual` divided by `exposure`. With partial intervals it need not equal a fitted annual probability.
-- **Lapses.** A probability model counts the rest of the interval after a death, but the policy might have lapsed in that time. Its expected deaths and likelihood are then approximate. If you have exit dates, use `EventIntensity()`. If lapse and mortality depend on the same risk factors, include them in the model.
+- Split rows wherever the rate changes under `AnnualProbability()` or `EventIntensity()`. Both assume a constant force within each row. For uniform deaths or another assumption, supply `p` to `IntervalProbability()` as in [Choose how deaths fall within a year](within_year.md).
+- The observed `rate` is `actual` divided by `exposure`. With partial years it can differ from the fitted annual probability.
+- When deaths and lapses compete, a probability model counts time after death during which the policy might have lapsed. Expected deaths and the likelihood are then approximate. Use `EventIntensity()` if you have exit dates. Include any risk factors common to lapse and mortality.
 
 ## Confidence intervals
 
-For an unweighted count study, `confidence = 0.95` uses equal-tailed [Garwood limits](https://www.math.mcmaster.ca/peter/s743/poissonalpha.html) on a Poisson mean. The count bounds are divided by exposure and expected events to obtain rate and A/E bounds. Zero events give a lower limit of zero and a positive upper limit. This treats denominators as fixed and omits uncertainty in the expected basis. Check the Poisson assumption, particularly for frequent events or correlated lives. Amount-weighted studies cannot use count intervals.
+Use `confidence = 0.95` for unweighted Poisson counts. `experience_summary` divides the equal-tailed [Garwood limits](https://www.math.mcmaster.ca/peter/s743/poissonalpha.html) for the mean count by exposure for rate limits and by expected events for A/E limits. Zero events give a lower limit of zero and a positive upper limit.
+
+The calculation holds both denominators fixed and ignores uncertainty in the expected basis. Check the Poisson assumption for frequent events or correlated lives. Count intervals are unavailable for amount-weighted studies.
 
 ## Credibility
 
-Credibility `Z` is the weight on the observed rate. The adjusted rate is `Z * observed_rate + (1 - Z) * expected_rate`. The expected rate is total expected divided by exposure. Without expected events, `adjusted_rate` is `missing`.
+Credibility `Z` tells you how much weight to give the observed rate. `experience_summary` reports `Z * observed_rate + (1 - Z) * expected_rate` as `adjusted_rate`. The expected rate is total expected events divided by exposure. Without expectations, `adjusted_rate` is `missing`.
 
-- `LimitedFluctuation()` uses the square root of observed count divided by the full-credibility threshold, capped at one. A two-sided 90% normal level and 5% relative tolerance imply a threshold of about 1,082 events. Use this approximation only for unweighted Poisson counts. See the SOA's [Credibility Methods Applied to Life, Health, and Pensions](https://www.soa.org/globalassets/assets/files/resources/tables-calcs-tools/credibility-methods-life-health-pensions.pdf).
-- `BuhlmannStraub(k)` uses `Z = w / (w + k)` with exposure `w`. Supply the ratio of expected process variance to variance of hypothetical means in the same units as exposure. Estimate it separately for the relevant population and weighting convention. See the [actuar credibility models](https://mirror.uned.ac.cr/cran/web/packages/actuar/refman/actuar.html).
+- `LimitedFluctuation()` applies to unweighted Poisson counts. Divide the observed count by the full-credibility threshold, take the square root and cap it at one. A two-sided 90% normal level and 5% relative tolerance give about 1,082 events for full credibility. See the SOA's [Credibility Methods Applied to Life, Health, and Pensions](https://www.soa.org/globalassets/assets/files/resources/tables-calcs-tools/credibility-methods-life-health-pensions.pdf).
+- `BuhlmannStraub(k)` gives `Z = w / (w + k)` for exposure `w`. Estimate `k`, the ratio of expected process variance to variance of hypothetical means, for your population and weighting convention. Use the same units as exposure. See the [actuar credibility models](https://mirror.uned.ac.cr/cran/web/packages/actuar/refman/actuar.html).
+
+At 50% credibility, an observed rate of 0.03 and an expected rate of 0.05 give an adjusted rate of 0.04.
 
 ```@example rates
 cell = DataFrame(exposure = [100.0], actual = [3], expected = [5.0])
@@ -91,17 +89,15 @@ select(
 )
 ```
 
-Here the observed rate is 0.03 and the baseline rate is 0.05. At 50% credibility the adjusted rate is 0.04. For a different approach to blending data with prior information, see the [Bayesian tutorial](bayesian.md).
-
 ## Confidence or credible intervals?
 
-The Poisson confidence interval above describes a procedure with a specified long-run coverage under repeated samples. A Bayesian credible interval assigns posterior probability to a range of parameter values conditional on the data, prior and model. For uncertainty about a future count, simulate new outcomes as in the [Turing tutorial](turing.md).
+A confidence level describes how often intervals calculated from repeated samples cover the true parameter. A credible interval gives a range with a specified posterior probability given the data, model and prior. See the [Bayesian tutorial](bayesian.md). For a future count, simulate new outcomes as in the [Turing tutorial](turing.md).
 
 ## Events in a partial policy year
 
-`AnnualProbability()` and `IntervalProbability()` end a target event's exposure at the end of its row and never later than the study end. Industry studies use a different rule. The Society of Actuaries (SOA) describes it in [Experience Study Calculations](https://www.soa.org/globalassets/assets/files/research/experience-study-calculations.pdf) (sections 4.3 and 17.6.4). The SOA's Individual Life Experience Committee (ILEC) uses it in the [2009–13 data description](https://www.soa.org/globalassets/assets/files/research/exp-study/2009-13-indiv-life-ins-mort-exp-data-description.pdf) (section 4.1, "Balducci Method"). The rule continues a death's exposure to the next policy anniversary, even past December 31 or the study end. Expected deaths are then `q * exposure`. Under the Balducci assumption, the force of mortality falls during the year.
+If a row ends before the next policy anniversary, both probability models stop a death's exposure at the row end. The SOA and ILEC rule continues it to the anniversary, even past December 31 or study end. On short rows, the SOA and ILEC formula for expected deaths, `q * exposure`, can give a different result even when exposure agrees.
 
-Exposure differs only for an event in a row that ends before the next anniversary. Expected events differ on every row shorter than a year, because the SOA and ILEC rule multiplies `q` by the exposure.
+The Society of Actuaries (SOA) describes this rule in [Experience Study Calculations](https://www.soa.org/globalassets/assets/files/research/experience-study-calculations.pdf) (sections 4.3 and 17.6.4). Its Individual Life Experience Committee (ILEC) uses it in the [2009–13 data description](https://www.soa.org/globalassets/assets/files/research/exp-study/2009-13-indiv-life-ins-mort-exp-data-description.pdf) (section 4.1, "Balducci Method").
 
 ```@setup rates
 include(pkgdir(ExperienceAnalysis, "docs", "figures.jl"))
@@ -109,7 +105,9 @@ include(pkgdir(ExperienceAnalysis, "docs", "figures.jl"))
 
 ### One life near the study end
 
-The SOA's section 4.3.1 follows life E, who turned 65 on October 30, 2009 and died on December 27, 2013, four days before the study ended. The code uses the 65th birthday as the issue date, so each policy year is a year of age.
+For life E in the SOA's section 4.3.1, the package counts 63 days in the year of death. The SOA counts 365 days to the next birthday on October 30, 2014. Earlier rows agree.
+
+Life E turned 65 on October 30, 2009 and died on December 27, 2013, four days before study end. Using the 65th birthday as the issue date makes each policy year a year of age.
 
 ```@example rates
 study = Study(
@@ -132,17 +130,11 @@ timeline_figure(life_e; birthday=Date(2009, 10, 30), study_start=Date(2010), # h
                 soa_until=Date(2014, 10, 30)) # hide
 ```
 
-The rows before the death year match the SOA's table. In the death year, this package stops at the study end and counts 63 days. The SOA counts 365 days, to the next birthday on October 30, 2014.
-
 ### Which rule gives the right A/E?
 
-It depends on when deaths happen within the policy year. In this section, this package's rule means `AnnualProbability()`. This package's rule is exact when the force of mortality is constant within the year. The SOA and ILEC rule is exact under the Balducci assumption, a force that falls during the year. Adult mortality usually rises during the year, so neither assumption is exactly true.
+`AnnualProbability()` is exact under a constant force. The SOA and ILEC rule is exact under Balducci, where the force falls during the year. Adult mortality generally rises, so neither assumption fits exactly.
 
-The code below divides average actual deaths by average expected deaths for many identical lives with an annual rate `q = 0.3`, under four assumptions about the timing of deaths. It looks at three ways a study can cut a policy year:
-
-- **Cut by study start.** The study starts halfway through the policy year, so the life is observed only in the second half.
-- **Cut by study end.** The study ends halfway through the policy year, so the life is observed only in the first half.
-- **Split into two rows.** The whole policy year is in the study, split at its midpoint, as `Calendar(Year(1))` splits a policy year at January 1.
+For identical lives with `q = 0.3`, we divide average actual deaths by average expected deaths under each rule. The four survival functions describe different patterns of deaths within the year.
 
 ```@example rates
 # Survival to time t, a fraction of the policy year, for an annual rate q
@@ -153,7 +145,7 @@ clustered(q, t) = 1 - q * t^(1 / 4)  # over half the deaths in the first month
 nothing # hide
 ```
 
-For one life alive at time `a` and observed until time `b`, calculate the actual deaths and the expected deaths under each rule:
+In `one_observation`, `actual` is the average number of deaths per life, or the probability of dying by `b` given survival to `a`. Only survivors contribute a second row when we split the year at its midpoint.
 
 ```@example rates
 function one_observation(survival, q, a, b)
@@ -184,14 +176,7 @@ results = map(S -> cases(S, 0.3), timing) # hide
 ae_figure(results) # hide
 ```
 
-Read the chart one row at a time. A marker on the line at 1 means the rule gives the right expected deaths.
-
-- **Constant force:** the circles are on the line. This package's rule is exact.
-- **Falling force:** the diamonds are on the line. The SOA and ILEC rule is exact.
-- **Rising force:** neither rule is exact for a partial year.
-- **Split into two rows:** the diamonds are always on the line. When a whole policy year is in the study, the SOA and ILEC rule gives it the right expected deaths whatever the timing.
-
-The same values, as this package / SOA and ILEC:
+An A/E of 1 means average actual and expected deaths agree. Each pair shows `AnnualProbability()` (circle) first, then the SOA and ILEC rule (diamond). A midyear study start leaves the second half of the policy year. A midyear study end leaves the first half. The split includes both.
 
 | Timing of deaths within the year | Cut by study start | Cut by study end | Split into two rows |
 |:---|:---|:---|:---|
@@ -200,14 +185,15 @@ The same values, as this package / SOA and ILEC:
 | Rising force (uniform deaths) | 1.080 / 1.176 | 0.918 / 0.870 | 0.993 / 1.000 |
 | Clustered after the anniversary | 0.391 / 0.426 | 1.544 / 1.343 | 1.051 / 1.000 |
 
-- **Low rates.** At `q = 0.01`, the first three timings give A/E within about 0.5% of 1 under both rules. For mortality the choice of rule matters little.
-- **Policy-year A/E.** Split only at anniversaries with `Anniversary(Year(1))`. A whole policy year inside the study then has the same expected events under both rules, whatever the timing.
-- **Calendar splits.** `Calendar(Year(1))` cuts every policy year at January 1. The SOA and ILEC rule still gives the whole policy year the right expected events. This package's rule does so only when the force is constant.
-- **Clustered events.** Lapses at the end of a level premium term are an example. Neither rule is reliable for a partial year, at any rate: with `q = 0.01` the A/E is about 0.32 in a year cut by the study start under both rules. Use `EventIntensity()` with a finer schedule, such as `Anniversary(Month(1))`, and a rate for each part of the year.
+With `Anniversary(Year(1))` alone, both rules agree for a complete policy year regardless of timing. If `Calendar(Year(1))` splits it at January 1, the SOA and ILEC rule still gives the correct full-year total. Of the four cases shown, `AnnualProbability()` does so only under a constant force. Neither rule is exact for a half year under uniform deaths.
+
+At `q = 0.01`, both rules give A/E within about 0.5% of 1 for the first three patterns. When deaths cluster after the anniversary, a midyear study start gives about 0.32 under both rules at `q = 0.01`. For events such as lapses at the end of a level premium term, use `EventIntensity()` with shorter periods such as `Anniversary(Month(1))` and a rate for each.
 
 ### Very few lives
 
-A constant force has one weak point, which the SOA's section 6.2 points out. Take one life whose policy year is split at January 1 and who dies near the end of that year. Find the rate that makes the outcome most likely:
+With few lives, especially at the oldest ages, the timing of one death can change the fitted annual probability considerably. The SOA's section 6.2 discusses this sensitivity under a constant force.
+
+For one life dying late in the year, `Anniversary(Year(1))` gives `q = 1` under both rules. Split at January 1 into two equal halves and the SOA and ILEC estimate remains `q = 1`, one death per year of exposure. Under a constant force, surviving the first half and dying in the second is most likely at `q = 0.75`.
 
 ```@example rates
 one_life = DataFrame(
@@ -235,35 +221,43 @@ DataFrame(
 )
 ```
 
-Both split rows have half a year of exposure. The SOA and ILEC rule divides one death by one year of exposure and gives `q = 1`. This package fits one constant force to both rows: surviving the first half and dying in the second is most likely at `q = 0.75`. With `Anniversary(Year(1))` rows only, both rules give `q = 1`. With few lives, the timing of one death can change the estimate a lot. This matters most at the oldest ages.
+If observation begins January 1, 2024, only the second half counts. The package estimate stays between 0 and 1 and here gives `q = 1`. The SOA and ILEC rule gives `q = 2`, one death divided by half a year.
 
-If the study started on January 1, 2024, only the second row would be in it. The SOA and ILEC rule would then divide one death by half a year of exposure and give `q = 2`. Broffitt (1984, pages 104–105) gives this example: one life that enters at age x + a and dies before x + 1 gets the estimate 1/(1 - a), which has no upper limit. He writes that this "must surely stem from the unreasonableness of the Balducci assumption". Gerber (1997, section 11.2) also names it as a weakness when there are few data. This package's estimate is always between 0 and 1. Here it is `q = 1`.
+For entry at age x + a and death before x + 1, Broffitt (1984, pages 104–105) gives the unbounded estimate 1/(1 - a). He writes that this "must surely stem from the unreasonableness of the Balducci assumption". Gerber (1997, section 11.2) identifies the same problem with sparse data.
 
 ### Why a constant force
 
-This package keeps its rule because it gives an exact likelihood for each row under a constant force. [`study_loglikelihood`](@ref) and the Bayesian tutorials rely on it. The actuarial literature supports this choice:
+Under a constant force, intervals of equal length have the same probability of death wherever they fall in the policy year. For `AnnualProbability()`, [`study_loglikelihood`](@ref) uses the exact log likelihood from Richards and Macdonald (2025), Appendix B, `t(1 - d) log(1 - q) + d log(1 - (1 - q)^t)`. Here `t` is exposure in years and `d` indicates death. See [Points to check](#Points-to-check) if lapses compete with deaths.
 
-- Broffitt (1984), in the SOA's *Transactions*, derives maximum likelihood estimators for a life observed from age x + a to at most x + b. Here b is less than 1 when the study ends before the life reaches x + 1. When the data record who died but not when, his constant force likelihood (section 3, equation 3.2) gives a death the probability of dying between x + a and x + b. So a death is exposed to the end of its observation period, as in this package. When b = 1, a death is exposed to x + 1, as in the SOA and ILEC rule (he notes this after equation 3.4). He writes that the Balducci assumption "leads to some unreasonable results" (page 85). His simulations did not find a clear winner between the actuarial estimator and a constant force estimator that uses the times of death, but he chose the latter because it "is a maximum likelihood estimator, is based on assumption C, and is easy to compute" (page 142).
-- Richards and Macdonald (2025), Appendix B, list likelihoods for a one-year probability when a life is observed for part of a year. Their constant hazard form, `t(1 - d) log(1 - q) + d log(1 - (1 - q)^t)`, is the one this package uses. They say the Balducci assumption "is based on flawed reasoning" (citing Hoem, 1984) and "should never be used in real work".
-- Macdonald and Richards (2025), section 2.6.1, call a constant hazard "mathematically the simplest" of the usual assumptions, "fully consistent with the Poisson model, and also consistent with modelling individual lifetimes".
-- Gerber (1997), section 11.2, derives the classical estimator from the Balducci assumption. It exposes each death to the end of the year of age, as the SOA and ILEC rule does. He writes that this estimator "does not work satisfactorily with sparse data": "the numerator may exceed the denominator, giving an obviously useless estimate", and "its statistical properties are hard to evaluate". In section 2.6 he writes: "More embarrassing is the fact that under the Balducci assumption the force of mortality decreases between consecutive integers."
-- The SOA's Experience Study Calculations notes that the Balducci assumption implies rates that fall during the year, while actual rates generally rise (section 4.2). Its fractional rate method (section 6) exposes a death "to the end of the fractional period, not to the end of the year", as this package does. Section 17.6.3 adds that with constant rates, "the days exposed start no earlier than the start date of the study and end no later than the end date of the study."
+Macdonald and Richards (2025), section 2.6.1, call a constant hazard "mathematically the simplest" of the usual assumptions, "fully consistent with the Poisson model, and also consistent with modelling individual lifetimes".
 
-This package does not reproduce SOA or ILEC exposure for an event in a row that ends before the next anniversary.
+Broffitt (1984), in the SOA's *Transactions*, considers a life observed from age x + a to at most x + b. When only the occurrence of death is known, his constant force likelihood (section 3, equation 3.2) uses the probability of death between x + a and x + b. Exposure ends at x + b even when b is less than 1, as in this package. When b = 1, both rules expose a death to x + 1 (after equation 3.4).
+
+The SOA's Experience Study Calculations also gives a fractional rate method (section 6) that exposes a death "to the end of the fractional period, not to the end of the year", as the package does. Section 17.6.3 says that with constant rates, "the days exposed start no earlier than the start date of the study and end no later than the end date of the study."
+
+#### Limits of the Balducci assumption
+
+Gerber (1997), section 11.2, derives the classical estimator from the Balducci assumption. Each death gets exposure through the end of the year of age. Gerber writes that the estimator "does not work satisfactorily with sparse data" because "the numerator may exceed the denominator, giving an obviously useless estimate". He adds that "its statistical properties are hard to evaluate".
+
+In section 2.6 he writes, "More embarrassing is the fact that under the Balducci assumption the force of mortality decreases between consecutive integers." The SOA contrasts this decline with the usual rise in actual rates (section 4.2).
+
+Broffitt (1984) finds that Balducci "leads to some unreasonable results" (page 85). His simulations showed no clear winner between the actuarial estimator and the constant force estimator using death times. He preferred the latter because it "is a maximum likelihood estimator, is based on assumption C, and is easy to compute" (page 142). Richards and Macdonald (2025), Appendix B, say the Balducci assumption "is based on flawed reasoning" (citing Hoem, 1984) and "should never be used in real work".
 
 ### Why not uniform deaths
 
-Life contingencies usually assume a uniform distribution of deaths (UDD) for fractional ages. Broffitt (1984, page 85) writes that UDD and a constant force "seem generally acceptable", and he derives estimators under both. With `IntervalProbability()` you can use either one, or Balducci: see [Choose how deaths fall within a year](within_year.md). `AnnualProbability()` uses a constant force for three reasons.
+Use `IntervalProbability()` for a uniform distribution of deaths (UDD), common in life contingencies. [Choose how deaths fall within a year](within_year.md) also covers Balducci and constant force. Broffitt (1984, page 85) says UDD and a constant force "seem generally acceptable". He derives estimators under both.
 
-- **A row needs only its length.** Under a constant force, the probability of surviving t years is (1 - q)^t wherever those years fall in the year of age. Under UDD, the probability of surviving from x + a to x + b is (1 - bq)/(1 - aq), so it also depends on where the row starts (Broffitt, Table 1). A constant force is the only assumption with this property. It lets the rate change at any row boundary, for example an improvement factor that changes at January 1 in the middle of a policy year. UDD spreads one rate over one whole year, so it has no form for a rate that changes during the year.
-- **One model for both observation types.** `EventIntensity()` has a constant rate in each row. Under a constant force, `AnnualProbability()` describes the same lives with q = 1 - e^(-m), and survivors add the same term to both likelihoods. For `EventIntensity()` rows, events divided by exposure is then the maximum likelihood estimate of m (Gerber, section 11.4; Broffitt, equation 2.6). Under UDD the force at time s in the year is q/(1 - sq). The estimate then has no closed form and "must be solved by iteration" (Broffitt, equation 2.8).
-- **The difference is small for mortality.** If deaths really are uniform, this package's A/E for a partial year is within 0.5% of 1 at q = 0.01, and 1.080 or 0.918 at q = 0.3 (the table above). The force under UDD rises during the year by the factor 1/(1 - q), which is only 1% when q = 0.01. Rates rise much faster with age: in the 2017 CSO super preferred nonsmoker male table, q rises by 3% to 15% from one age to the next between ages 40 and 85. So UDD does not model the rise with age either.
+**Position in the year.** Under a constant force, survival over t years is (1 - q)^t wherever the period falls. Under UDD, survival from x + a to x + b is (1 - bq)/(1 - aq) (Broffitt, Table 1). UDD distributes one annual rate over the year. A constant force per row allows a rate change at any boundary, including a January 1 improvement.
 
-When the force changes within a year in a way that none of these assumptions describes, use shorter rows with a rate for each. Broffitt (page 89) does the same for old ages, where a constant force over the whole year is unreasonable: he splits the year into parts and fits a constant force to each.
+**Timing of death.** With q = 1 - e^(-m), survivors contribute the same term to the `AnnualProbability()` and `EventIntensity()` likelihoods. For `EventIntensity()` with one constant intensity, the maximum likelihood estimate of m is events divided by time at risk (Gerber, section 11.4; Broffitt, equation 2.6). Under UDD the force at time s is q/(1 - sq). The estimate has no closed form and "must be solved by iteration" (Broffitt, equation 2.8).
 
-In the discussion of Broffitt's paper, Boom (page 139) weighs the two. Broffitt labels UDD "A" and a constant force "C". Boom writes: "A has the advantage that it is the standard basis for approximations in the recommended Part 4 life contingencies text; however, other considerations could make a stronger case for C."
+**Size of the difference.** Under uniform deaths, `AnnualProbability()` gives half-year A/E within 0.5% of 1 at q = 0.01 and 1.080 or 0.918 at q = 0.3. The UDD force increases by a factor of 1/(1 - q), only 1% at q = 0.01. In the 2017 CSO super preferred nonsmoker male table, q rises by 3% to 15% between successive ages from 40 to 85. UDD alone cannot account for that increase.
 
-References:
+If none of these assumptions fits, use shorter periods with a separate rate for each. Broffitt (page 89) fits a constant force to each part of a year at older ages.
+
+In the discussion of Broffitt's paper, Boom (page 139) compares UDD ("A") with constant force ("C"). He writes, "A has the advantage that it is the standard basis for approximations in the recommended Part 4 life contingencies text; however, other considerations could make a stronger case for C."
+
+## References
 
 - Broffitt, J. D. (1984). [Maximum likelihood alternatives to actuarial estimators of mortality rates](https://web.archive.org/web/20101009015750/http://www.soa.org/library/research/transactions-of-society-of-actuaries/1984/january/tsa84v367.pdf). *Transactions of the Society of Actuaries* 36, 77–142, with discussion.
 - Gerber, H. U. (1997). [Life Insurance Mathematics](https://doi.org/10.1007/978-3-662-03460-6), 3rd edition. Springer.

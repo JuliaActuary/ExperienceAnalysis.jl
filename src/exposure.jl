@@ -4,8 +4,8 @@ Base.broadcastable(s::Schedule) = Ref(s)
 """
     Anniversary(period)
 
-Cut at multiples of a positive period from the original issue date. A monthly
-schedule from January 31 returns to March 31 after February.
+Start intervals at multiples of a positive `period` from issue.
+Monthly anniversaries from January 31 return to March 31 after February.
 """
 struct Anniversary{P<:DatePeriod} <: Schedule
     period::P
@@ -18,7 +18,7 @@ end
 """
     Calendar(period)
 
-Cut on calendar boundaries, e.g. `Calendar(Quarter(1))` for quarters.
+Start intervals on calendar boundaries. Use `Calendar(Quarter(1))` for quarters.
 """
 struct Calendar{P<:DatePeriod} <: Schedule
     period::P
@@ -31,9 +31,9 @@ end
 """
     Cutpoints(dates)
 
-Start new intervals on the supplied dates, e.g. when a rate table changes.
-The final interval is open-ended. Use a finite study end if an event can
-continue beyond the last cut.
+Start intervals on specified dates, such as rate changes. The last interval
+is open-ended. Set a finite `study_end` if an event can extend exposure
+beyond the last cut.
 """
 struct Cutpoints <: Schedule
     dates::Vector{Date}
@@ -43,10 +43,9 @@ end
 """
     Split(schedule, others...)
 
-Start a new interval on every boundary of every schedule given. Each
-interval ends at the next boundary of any of them. Boundaries that coincide
-count once, and the order of the schedules does not matter. A `Split` inside
-a `Split` is flattened.
+Combine schedules. Each interval starts at a boundary from any schedule
+and ends at the next distinct boundary. Order and repeated dates make no
+difference. Nested `Split` schedules are flattened.
 
 ```jldoctest
 julia> using Dates, ExperienceAnalysis
@@ -90,7 +89,12 @@ function _step(period, issue, date)
     return n + 1 - (issue + n * period > date)
 end
 
-"""Return the one-based policy timestep containing `date` for `policy_step(period, issue, date)`."""
+"""
+    policy_step(period, issue, date)
+
+Return the number of the policy period containing `date`. Period 1 starts
+at `issue`. A date before issue raises a `DomainError`.
+"""
 function policy_step(period::DatePeriod, issue::Date, date::Date)
     date >= issue || throw(DomainError(date, "date precedes issue"))
     return _step(Anniversary(period).period, issue, date)
@@ -126,11 +130,10 @@ end
     ActualActualPolicy(issue)
     ActualActualPolicy()
 
-Actual/Actual on policy years: the days in an interval divided by the days
-in the policy year that contains them. Policy years start on the
-anniversaries of `issue`. This is Actual/Actual ICMA with an annual schedule
-of anniversaries. It is the default day count of `Study`, which uses
-`ActualActualPolicy()` and fills in each policy's issue date.
+Measure exposure in policy years. Divide days in each policy year by its
+length, then add the fractions. This is Actual/Actual ICMA with annual
+anniversaries of `issue`. By default `Study` uses `ActualActualPolicy()`
+and supplies each policy's issue date.
 
 ```jldoctest
 julia> using Dates, ExperienceAnalysis
@@ -173,21 +176,21 @@ abstract type ObservationModel end
 """
     AnnualProbability()
 
-Observe a binary outcome over an interval with a constant force implied by
-an annual probability. A target event's exposure runs to the end of its row
-and stops at the study end. SOA and ILEC studies instead continue a death to
-the next anniversary; the statistical assumptions page compares the two.
+Record whether the event occurred. The annual probability implies a
+constant force within each row. Count exposure through the row end for
+the target event, never past study end. SOA and ILEC studies continue
+a death to the next anniversary.
 """
 struct AnnualProbability <: ObservationModel end
 
 """
     IntervalProbability()
 
-Observe a binary outcome over an interval with the probability of the event
-in that interval, given survival to its start. Exposure and events are the
-same as for [`AnnualProbability`](@ref), but you supply the probability for
-each row's own dates, so you choose how deaths fall within a year. A single
-number applies to every row, whatever its length.
+Supply the event probability for each interval given survival to its
+start. This lets you choose how deaths fall within the year. A single
+number applies unchanged to every row. As with [`AnnualProbability`](@ref),
+an observed event counts once and gets exposure through the row end,
+capped at study end.
 """
 struct IntervalProbability <: ObservationModel end
 
@@ -196,7 +199,7 @@ const _BinaryModel = Union{AnnualProbability,IntervalProbability}
 """
     EventIntensity()
 
-Observe an event count and time at risk through the event day, using an annual intensity.
+Count events and time at risk through the event day. Supply an annual intensity.
 """
 struct EventIntensity <: ObservationModel end
 
@@ -204,17 +207,17 @@ struct EventIntensity <: ObservationModel end
     Study(schedule, model; study_start=typemin(Date), study_end=typemax(Date),
           left_partials=true, right_partials=true, daycount=ActualActualPolicy())
 
-Pair a boundary schedule with `AnnualProbability()`, `IntervalProbability()`
-or `EventIntensity()`.
-Study dates are inclusive. Disable a partial to exclude intervals whose
-natural boundary lies outside the corresponding end of the study.
+Define the intervals and observation model (`AnnualProbability()`,
+`IntervalProbability()` or `EventIntensity()`). Both study dates count.
+Set `left_partials=false` to drop an interval cut short by `study_start`.
+`right_partials=false` drops every interval scheduled to end after
+`study_end`, even if the insured died or the policy lapsed before then.
 
-The exposure of a row from `from` to `until` is `yearfrac(from, until, daycount)`.
-The default counts actual days in each policy year, whatever the schedule.
-Pass any DayCounts.jl convention instead, such as `ActualActualISDA()` for
-actual days in each calendar year or `Actual365Fixed()`. Every row must have
-positive exposure. The 30/360 conventions give some one-day rows none, which
-raises a `DomainError`, and their totals can change when a schedule is split.
+Exposure is `yearfrac(from, until, daycount)`. The default counts actual
+days by policy year regardless of schedule. Other DayCounts.jl conventions
+include `ActualActualISDA()` for calendar years and `Actual365Fixed()`.
+Exposure must be positive. With 30/360, splitting can change totals
+and some one-day rows have zero exposure, raising a `DomainError`.
 """
 struct Study{S<:Schedule,M<:ObservationModel,D<:DayCount}
     schedule::S
@@ -243,12 +246,17 @@ _until(::_BinaryModel, boundary, observed_stop, event) = event ? boundary : min(
 """
     exposure(study, issue, end_date; event=false)
 
-Observe one policy spell. `end_date` is the inclusive last observed day or
-`missing` for an open spell with a finite study end. Set `event=true` only
-for the target decrement. Each named tuple has half-open dates `from` and
-`until`, the policy year on the `from` date, exposure years, actual (0 or 1) and model.
-Only the target event under `AnnualProbability()` or `IntervalProbability()`
-receives the rest of its interval, always capped at study end.
+Return a vector of named tuples for one continuous period of coverage.
+`end_date` includes the last observed day. Use `missing` for an open
+policy with a finite `study_end`.
+
+Set `event=true` for the target decrement. Otherwise exposure stops at
+exit and `actual` stays zero. Only `AnnualProbability()` and
+`IntervalProbability()` continue a target event's exposure through the
+interval, capped at study end.
+
+Each row includes `from` and excludes `until`. It gives `policy_year`
+at `from`, `exposure` in years, `actual` (0 or 1) and `model`.
 
 ```jldoctest
 julia> using Dates, ExperienceAnalysis

@@ -1,68 +1,16 @@
 # Design and internals
 
-This page explains why ExperienceAnalysis is built the way it is. It is for a person who will change the package. You need to know actuarial science, but you do not need to know this code. To learn how to use the package, start with the [overview](index.md). For each function, see the [API reference](api.md).
+An insured dies on March 1 in a study covering the calendar year. Should exposure stop on March 1 or December 31? Either answer can give the right A/E. It depends on whether we're measuring time at risk or asking who died during the year.
 
-Every decision on this page is one of three kinds:
-
-- A **requirement** follows from the mathematics. If you break it, results are wrong.
-- A **convention** is an actuarial choice. Another choice can also be valid, but it changes results.
-- An **engineering choice** affects speed, memory or the shape of the code. You can change it if the results stay the same.
-
-| Decision | Kind |
-|:---|:---|
-| Each exposed day belongs to exactly one row | Requirement |
-| Whether a row is in the study does not depend on the outcome | Requirement |
-| The event rule, the expected events and the likelihood of a model agree | Requirement |
-| Totals reject mixed models, and counts mixed with amounts | Requirement |
-| Census dates include the last day | Convention |
-| Anniversaries are counted from the issue date | Convention |
-| A complete policy year has an exposure of 1 | Convention |
-| The force is constant within a row, unless you choose otherwise | Convention |
-| No exposure counts after the study end, for deaths too | Convention |
-| Rows are named tuples of one concrete type | Engineering choice |
-| The interval that contains a date is calculated directly | Engineering choice |
-| Turing and MortalityTables are not dependencies | Engineering choice |
+**Mathematics** requires the event count, expected deaths and likelihood to describe the same observation. **Actuarial conventions** determine, for example, how much of a year the days from January 1 through March 1 represent. **Engineering choices** determine how often we calculate that fraction and what we store. A maintainer can change the last of these without changing the study results.
 
 ## Purpose and scope
 
-### Five separate questions
+ExperienceAnalysis turns periods at risk into observations that an actuary can summarize or use to fit a model. A census row describes one continuous period. For mortality, it might run from issue to death or lapse. For disability recovery it might start at disability and end at recovery or exhaustion of benefits. The analyst identifies the target exit. The same code can then split either period into rows.
 
-An experience study answers five questions. Each one has its own place in the code:
+A withdrawal has a different role. A policy can have several withdrawals and remain in force. Matching transactions to time at risk lets us measure their frequency without treating each withdrawal as the end of coverage.
 
-| Question | Answered by |
-|:---|:---|
-| Where does each observation start and end? | A schedule and the study dates |
-| How is an event observed? | An observation model |
-| How much exposure counts, and how many events are expected? | A day count, `exposure` and `exposure_table` |
-| What do the rows add up to? | `experience_totals` and `experience_summary` |
-| What do the data say about the rate? | `study_loglikelihood`, `gamma_posterior` and the credibility methods |
-
-The questions are separate because users change the answers separately. A study of lapses by month and a study of deaths by calendar year have different schedules, but the same arithmetic. The order matters too. Each step uses only the results of the steps before it.
-
-### Not only mortality
-
-The core code never mentions death. A policy has a start, an end and a target event that either happened or did not. The same record describes many studies:
-
-| Study | Start of the record | Target event | Other exits |
-|:---|:---|:---|:---|
-| Mortality | Issue | Death | Lapse, maturity |
-| Lapse | Issue | Lapse | Death, maturity |
-| Disability incidence | Issue | Disability | Death, lapse |
-| Disability recovery | Date of disability | Recovery | Death, end of benefits |
-
-In each case, a life is observed until the event or until something else stops the observation. The mathematics is the same. An assumption that is true only for mortality does not belong in the core.
-
-Events that can repeat, such as withdrawals, do not end a record. `transaction_summary` counts them against the same rows.
-
-### Neighboring packages
-
-| Package | Owns | How a study uses it |
-|:---|:---|:---|
-| MortalityTables | Rates by age and duration, and the assumptions for part of a year | Your function looks up a rate for each row |
-| LifeContingencies | Values of life insurance and annuities | It uses the same assumptions, so results can be compared |
-| FinanceCore | Cash flows, interest rates and present values | Not used: a study does not discount |
-
-ExperienceAnalysis depends on none of them. It needs one number for each row, and that number can come from a published table, a company table or a formula. A function that returns a number is a smaller agreement between packages than a shared type. It works for lapse and disability rates too. Only the documentation uses MortalityTables and LifeContingencies.
+For expected events we need one rate per row. A function can look up a rate in MortalityTables or a company table, or calculate it from a formula. LifeContingencies can value benefits on the same assumptions. Discounting cash flows belongs in FinanceCore. None of those packages needs to be a dependency here.
 
 ## Architecture and data flow
 
@@ -75,65 +23,42 @@ include(pkgdir(ExperienceAnalysis, "docs", "figures.jl"))
 architecture_figure() # hide
 ```
 
-The rows are the center of the design. The code above them knows about dates and policies. The code below them knows only about rows. You can add a schedule without changing any statistics, and you can add a statistic without reading any date code.
+The observation row is where the date calculations end and the statistics begin. A `Study` holds the rules and no census data. For each coverage period, [`exposure`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/exposure.jl) finds the scheduled interval, applies the study dates and partial interval rules, then measures exposure under the chosen model and day count. [`exposure_table`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/studies.jl) adds the census columns and, if requested, calculates expected events.
 
-| Layer | What it owns | What it keeps for later steps |
-|:---|:---|:---|
-| Schedule | The dates where rows start | Nothing. It answers one question about one date. |
-| Observation model | Where exposure stops after an event, the expected events and the likelihood | Its own type, stored in each row |
-| Day count | The change from days to years | Nothing |
-| `Study` | One choice of each, plus the study dates and the rules for partial intervals | All of it. A `Study` holds no data. |
-| `exposure` | The rows of one policy | Dates, policy year, exposure, `actual` and `model` |
-| `exposure_table` | Census columns and expected events | Every census column |
-| `experience_totals` | Sums | The model, whether amounts were used and whether an event had zero expected events |
+Three pieces of information are worth carrying even when the first calculation is only an A/E.
 
-Three of these deserve an explanation:
+- **Dates** let us match transactions and look up a rate that changes on January 1. Two rows with the same exposure can need different rates.
+- **Census columns** let an analyst regroup the results or fit a model with new risk factors without splitting the policies again. The cost is a wider table.
+- **The model** tells the likelihood how to interpret `actual`. The March death gives `actual = 1` either way. The model tells us whether to use a probability or an intensity. It has no fields, so a row of known type needs no extra storage for it.
 
-- **Each row keeps its model.** The correct likelihood depends on how the row was made. The row carries that fact, so no later function can apply the wrong formula. The model has no fields, so it uses no memory in the row.
-- **Each row keeps its dates.** Exposure alone is enough for A/E. The dates are needed to match transactions, to group by date and to look up rates that depend on the calendar.
-- **Each row keeps every census column.** Analysts choose their groups and risk factors after they see the first results. They should not need to build the rows again.
-
-### Source files
-
-| File | Contents | Main tests |
-|:---|:---|:---|
-| [`src/exposure.jl`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/exposure.jl) | Schedules, the policy-year day count, models, `Study`, `exposure` | `test/anniversary.jl`, `test/calendar.jl`, `test/boundaries.jl`, `test/composition.jl` |
-| [`src/studies.jl`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/studies.jl) | `exposure_table`, expected events | `test/studies.jl`, `test/interval_probability.jl` |
-| [`src/summaries.jl`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/summaries.jl) | Totals, groups, A/E, confidence intervals | `test/composition.jl`, `test/studies.jl` |
-| [`src/credibility.jl`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/credibility.jl) | Credibility methods | `test/studies.jl`, `test/published.jl` |
-| [`src/bayesian.jl`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/bayesian.jl) | Likelihoods, the Gamma posterior | `test/bayesian.jl`, `examples/turing/checks.jl` |
-| [`src/transactions.jl`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/transactions.jl) | Events that can repeat | `test/studies.jl` |
-
-[`test/published.jl`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/published.jl) compares the package with worked examples from the SOA, the IAI and Gerber. [`test/experience_machine.jl`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/experience_machine.jl) simulates a million policies and checks that A/E is 1.
+[Summaries](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/summaries.jl) and [credibility](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/credibility.jl) use totals. [Likelihoods and the Gamma update](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/bayesian.jl) can also use totals when those totals retain all the information about the parameter. [Transaction matching](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/transactions.jl) needs individual dates. A new schedule works with all these calculations because none needs to know how the rows were built.
 
 ## Mathematical invariants
 
-An invariant is a property that must stay true when the code changes. Some of these hold always. Others need an assumption, and the assumption is the part that people forget.
+A useful way to test a change is to run the same policies twice, once with an extra boundary. Which results should agree? The answer depends on whether we observed the same days and learned anything new about the event.
 
-| Property | Holds when | Tested by |
+| Property | Assumptions or limits | Test |
 |:---|:---|:---|
-| `Split` ignores order, grouping and repeats | Always | "Split schedules" |
-| Rows of one policy do not overlap | Always | "Split schedules", "Late entry agrees with clipping the original schedule" |
-| Splitting keeps total exposure | The day count is additive and the days at risk stay the same | "Split schedules", "Limits of 30/360 day counts" |
-| Survival multiplies across rows | The rows use one survival curve | "Conditional survival composes over a fixed window", "Split rows recover the annual rate" |
-| Splitting keeps the intensity likelihood | The intensity is the same in both parts | "Split schedules" |
-| Totals can be added in any order | The batches have the same model, weights and units | "Pool observations before inference" |
-| Totals give the same likelihood as rows | `EventIntensity()` with one common intensity | "Pool observations before inference" |
-| Splitting keeps a binary likelihood | Only for a policy without the event | "Splitting a row changes a binary observation, not an intensity" |
+| `Split` ignores order, grouping and repeated boundaries | Fixed schedules for one policy | [Split schedules](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/composition.jl) |
+| Consecutive rows meet without overlap | One coverage period, including entry partway through an interval | [Split schedules](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/composition.jl), [Late entry agrees with clipping the original schedule](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/boundaries.jl) |
+| Exposure adds across a split | Same days and an additive day count | [Split schedules](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/composition.jl), [Limits of 30/360 day counts](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/studies.jl) |
+| A policy year still counts as one year across January 1 | `ActualActualPolicy()` | [Year fractions are independent of the schedule](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/composition.jl) |
+| Conditional survival probabilities multiply to the original survival probability | One survival curve over a fixed period | [Conditional survival composes over a fixed window](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/composition.jl), [Split rows recover the annual rate](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/interval_probability.jl) |
+| The intensity likelihood stays the same | Same intensity, event and total time at risk | [Split schedules](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/composition.jl) |
+| The binary likelihood agrees for a survivor but can change for a death | One survival curve over the same period. A split can narrow the time of death. | [Conditional survival composes over a fixed window](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/composition.jl), [Splitting a row changes a binary observation, not an intensity](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/composition.jl) |
+| Batches can be added in any order | Disjoint data, consistent models, expectations, weights and units, up to rounding | [Pool observations before inference](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/composition.jl) |
+| Totals give the same likelihood as rows | Unweighted `EventIntensity()` rows with one common intensity | [Pool observations before inference](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/composition.jl) |
+| Excluding the last partial interval treats all outcomes alike | Eligibility uses the scheduled end | [Study-end eligibility is independent of outcome](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/experience_machine.jl) |
 
-Most of these tests are in [`test/composition.jl`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/composition.jl). Sums of decimal numbers can differ in the last digits, so the tests compare them with `≈`.
+### Boundaries and days at risk
 
-### A schedule is a set of dates
-
-For one policy, a schedule is a set ``B`` of dates on which a row starts. The code asks one question: which interval contains the date ``d``?
+For a given policy, let ``B`` be the schedule's set of boundary dates. For date ``d``, `_bounds` finds the most recent boundary on or before that date and the next one.
 
 ```math
 \mathrm{left}(d) = \max\{b \in B : b \le d\}, \qquad \mathrm{right}(d) = \min\{b \in B : b > d\}
 ```
 
-`Split` uses the union of the sets. The interval of a union starts at the latest left date and ends at the earliest right date. The code for `Split` does exactly this and nothing more.
-
-A union does not depend on order, on grouping or on repeats, so `Split` does not either. An empty `Cutpoints` adds no dates and changes nothing:
+For the union of several schedules, the latest left boundary and the earliest right boundary enclose the date. This is why `Split` can combine schedules in any order. Repeating a boundary or adding an empty `Cutpoints` contributes no new date. `Split(a, a)` and `a` are different Julia objects that produce identical rows. For `Cutpoints` alone, the first interval can start at issue and the last has no scheduled end.
 
 ```@example design
 using Dates, DataFrames, ExperienceAnalysis
@@ -155,62 +80,41 @@ separate = union(
 row_starts(Split(anniversaries, quarters, change)) == sort(separate)
 ```
 
-This works only if the dates of a schedule depend on nothing but the issue date. A schedule that used the exit date or the study dates would break the rule.
+A row includes `from` and excludes `until`. Starting the next row at `until` counts each day once. A transaction on that date belongs to the later row, and a terminating event can contribute at most one to `actual` across the rows. Dropping a partial interval removes a whole row. Separate census records can still overlap. [Transaction matching](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/studies.jl) checks for overlap within a policy ID because two matches would make the assignment ambiguous.
 
-The law is about rows, not about Julia objects. `Split(a, a)` gives the same rows as `a`, but the two objects are not equal.
-
-### Each day belongs to one row
-
-A row covers every day ``d`` with `from <= d < until`. The `until` of a row is the `from` of the next row. So the rows have no gaps and no overlaps, and the number of days is `until - from` with no correction of one day.
-
-Two results follow. A transaction on a boundary date matches only the later row. The event of a policy is in only one row, so `actual` adds up to the number of events.
-
-With `left_partials = false` or `right_partials = false`, the package removes whole rows. The rows that stay still do not overlap.
-
-The package handles one census row at a time, so it cannot see that two census rows describe the same policy. `transaction_summary` does know the policy number. It raises an error when rows of one policy overlap.
-
-### Exposure adds up
-
-A day count is additive when
+The days determine the exposure only after we choose a day count ``Y``. A split preserves exposure if we count the same days and the day count is additive.
 
 ```math
 Y(a, c) = Y(a, b) + Y(b, c) \qquad \text{for } a \le b \le c.
 ```
 
-Then the total exposure does not depend on where the rows split. The default day count is additive because it is a sum over days. Each day counts for one divided by the length of its policy year.
+The default counts each day as one divided by the length of its policy year. Summing those fractions in either order gives the same result up to rounding. `Thirty360()` can count January as 30 days in one row and 31 when split at January 31. Even an additive convention gives different totals if a split shortens the exposure credited to a death. See [What survives a split?](intervals.md#What-survives-a-split?).
 
-This can fail in two ways:
+### Survival and expected events
 
-- **The day count is not additive.** 30/360 gives January 30 days. It gives 31 days when the month splits at January 31.
-- **The days at risk change.** Under a probability model, a death counts to the end of its row. A shorter row stops sooner. See [Splitting changes a binary observation](#Splitting-changes-a-binary-observation).
-
-### Survival multiplies, expected events do not
-
-Let ``p_i`` be the probability of the event in row ``i``, given survival to its start. The probability of survival through all rows is
+Let ``p_i`` be the probability of the event in row ``i`` given survival to its start. By conditioning successively, survival through the last row has probability
 
 ```math
 \prod_i (1 - p_i).
 ```
 
-Under `AnnualProbability()`, this product is ``(1-q)^{t_1} (1-q)^{t_2} = (1-q)^{t_1 + t_2}``. It needs the same ``q`` in both rows and an additive day count. Under `IntervalProbability()`, you supply each ``p_i``. The product is right only if all of them come from one survival curve. The package cannot check this.
+For `AnnualProbability()` with a common ``q`` and additive exposure, ``(1-q)^{t_1} (1-q)^{t_2} = (1-q)^{t_1 + t_2}``. For `IntervalProbability()` the caller must supply conditional probabilities consistent with the same survival curve. No check on an individual row can establish that.
 
-The sum of the ``p_i`` is larger than the probability of the event. With 10% in each half year, the sum is 0.20 and the probability is 0.19. Both are correct. Take 100 lives. Ten die in the first half. Ninety enter the second half, and nine of them die. The expected events are `100 * 0.1 + 90 * 0.1 = 19`, because only the survivors have a second row.
+With 10% mortality in each half year the two probabilities sum to 0.20, but annual mortality is 0.19. Of 100 lives, we expect 10 deaths and 90 survivors at midyear. Only survivors enter the second half, so we expect `100 * 0.1 + 90 * 0.1 = 19` deaths altogether. Summing expected events works because the rows themselves tell us who was still at risk.
 
-### The integral of an intensity adds up
+### Time at risk and the likelihood
 
-Let ``m(s)`` be the intensity at time ``s``, and let ``y`` be 1 if the event happens at the end of the exposure and 0 if not. The log likelihood is
+For intensity ``m(s)`` and time at risk ``t``, let ``y = 1`` for an event at the end of observation and 0 otherwise. The log likelihood is
 
 ```math
 y \log m(t) - \int_0^t m(s)\, ds.
 ```
 
-An integral over a period is the sum of the integrals over its parts. Only the last row can have ``y = 1``. So a split does not change the likelihood. `EventIntensity()` uses one intensity ``m`` for each row, and the term for a row is ``y \log m - m t``.
+Splitting the integral gives the same total, and only the final row can contribute the event term. `EventIntensity()` uses a constant intensity within a row, giving ``y \log m - m t``. A new boundary preserves that likelihood if the intensity and total time at risk stay the same. To represent a change in intensity, split at the change or integrate the hazard as in [Model each policy from issue](inception.md).
 
-This needs the intensity to be constant within each row. If it changes during a row, there are two solutions: split where it changes, or integrate it yourself. [Model each policy from issue](inception.md) does the second.
+### What to keep when pooling batches
 
-### Totals can be added
-
-`experience_totals` keeps counts, sums and flags. You can add two totals in any order and in any grouping. The total of an empty batch changes nothing. So batches can come from different files or different threads.
+`_contribution` converts each row to counts, sums and flags. Adding the totals and combining the flags gives the same result whether we process a census together or in disjoint batches. An empty batch adds zero. Floating-point sums can differ in the last digits, hence `≈` in the tests.
 
 ```@example design
 census = DataFrame(
@@ -227,27 +131,21 @@ by_batch = sum(batch_totals, Iterators.partition(eachrow(census), 2))
 by_batch.exposure ≈ batch_totals(census).exposure
 ```
 
-Ratios do not add. A/E, rates, confidence intervals and credibility are calculated from the totals, at the end.
+Calculate rates, A/E, confidence intervals and credibility after pooling. Adding two `ExperienceTotals` rejects different models, a mixture of counts and amounts, or expectations in only one nonempty batch. The caller must still ensure consistent units and weighting. One flag records an event with zero expected events. Even if other rows bring the total above zero, no finite multiplier on that baseline could explain the event.
 
-Addition raises an error when the sum would have no meaning: two different models, counts with amounts, or only one batch with expected events. Totals also remember whether an event happened in a row with zero expected events. Under that baseline the event is impossible. After the rows are added, the sum of expected events would hide it.
-
-### When totals are enough
-
-With one common intensity ``m``, the log likelihood of all rows is
+For a common intensity ``m`` the log likelihood simplifies to
 
 ```math
 \sum_i (y_i \log m - m t_i) = D \log m - m E,
 ```
 
-with ``D`` events and ``E`` years of exposure. The two totals contain everything the data say about ``m``. This is why `study_loglikelihood` accepts totals, and why `gamma_posterior` has an exact answer. The same holds for one multiplier ``k`` on known intensities. Then ``E`` is the total of the expected events.
-
-A binary model has no such shortcut. A death in a row of length ``t_i`` adds ``\log(1 - (1 - q)^{t_i})``, which depends on each length. The total of the lengths is not enough. The package raises an error if you pass these totals to the likelihood. It does not return an approximation.
-
-When rates differ by row, use the rows for both kinds of model.
+where ``D`` counts events and ``E`` measures exposure in years. For a common multiplier ``k`` on known intensities, replace ``m`` with ``k`` and ``E`` with total expected events. The omitted term is independent of ``k``. This gives the two offsets in `gamma_posterior`. For rates that vary with covariates, keep the rows. The totals have lost the association between each event and its risk factors.
 
 ### Splitting changes a binary observation
 
-Take two policies issued on January 1, 2024. One ends in death on March 1. The other survives the year. Compare one row for the year with two rows of half a year:
+A death under `AnnualProbability()` contributes ``\log(1 - (1 - q)^{t_i})``. Knowing the sum of the lengths does not generally tell us the length of the row containing the death. This is why `study_loglikelihood` rejects totals from probability models.
+
+Take two policies issued January 1, 2024. One insured dies on March 1 and the other survives the year. July 2 divides this leap year into equal halves.
 
 ```@example design
 lives = DataFrame(
@@ -275,51 +173,35 @@ DataFrame([
 ])
 ```
 
-The intensity results stay the same. The probability results change, because the question changes. One row asks: did the life die in this year? The answer has probability 0.19. Two rows ask: did the life die in this half year? The answer has probability 0.10. The second question contains more information about the same death.
-
-Both likelihoods are correct for their own rows. But you can compare two likelihoods only when they use the same rows. Do not "fix" this difference.
+Under the intensity model both schedules record the same time at risk. Under the annual probability model the survivor contributes the same probability, 0.81, either way. The death contributes 0.19 for the whole year or 0.10 for the first half. The split tells us when the death occurred more precisely. Compare fitted models on the same observations.
 
 ## Actuarial and statistical decisions
 
-[Statistical assumptions](statistics.md) describes the conventions and quotes the literature. This section explains how they shaped the code.
-
 ### One type sets the event rule, the expected events and the likelihood
 
-These three look like separate options. They are not. If a study has the right rate, actual and expected events must have the same average. That is true only when the parts fit together.
+The [2.x continuation flag](migration.md) let users choose exposure independently of the rate calculation. A mismatch can bias A/E without producing an obvious error. In 3.0 the observation model selects `_until`, `_expected` and `_logterm` together. The two probability models share `_until` because they observe the same event over the same interval.
 
-**Probability models.** The length ``t`` of a row is fixed before anyone knows the outcome. The average number of events is ``1 - (1 - q)^t``. This is also the expected number, if every life keeps the full length, including a life that dies. When lapses also end rows, the match is only approximate. See [Points to check](statistics.md#Points-to-check).
-
-Now suppose that exposure stopped at death, with the same formula. Each death would have a shorter row and fewer expected events. Over one full year, the average of the expected events falls from ``q`` to ``q(1 - q/2)``. The A/E becomes
+Consider a full year with annual mortality ``q``, a constant force and no other exits. The probability model credits the full year to everyone, so average actual and expected deaths both equal ``q`` per life. Suppose we stopped at the exact time of death but still used ``1 - (1 - q)^t``. Among those who die, the cumulative probability at death is uniform from 0 to ``q``. They would contribute only ``q/2`` on average. Across all lives, expected deaths would fall to ``q(1 - q/2)`` per life and A/E would approach
 
 ```math
 \frac{q}{q\,(1 - q/2)} = \frac{1}{1 - q/2},
 ```
 
-which is 1.18 at ``q = 0.3``, although the rate is right.
+or 1.18 at ``q = 0.3``. For an intensity the argument runs the other way. Average events equal ``E\left[\int_0^{T} m\, ds\right]`` for time at risk ``T``. Continuing exposure after death would inflate the integral and depress A/E.
 
-**Intensity model.** Here the average number of events in a year is ``E\left[\int_0^{T} m\, ds\right]``, where ``T`` is the time at risk. The integral must stop at death, because a life is not at risk after death. Continuing to the end of the row would give an A/E below 1.
+Both probability models cap exposure at study end or an earlier scheduled boundary. With competing lapses, the interval credited after death could include time after a potential lapse, so the probability calculation is [approximate](statistics.md#Points-to-check). The SOA and ILEC convention continues a death to the next anniversary and uses `q * exposure`. It gives the right expected deaths under Balducci but can credit time beyond observation. The [published comparison](statistics.md#Events-in-a-partial-policy-year) explains why our rows differ.
 
-So the rule that is right for one model is wrong for the other. In 2.x, continued exposure was a separate Boolean argument, and a wrong combination gave a wrong A/E with no error. In 3.0, the user chooses a model and gets all three parts.
+### Decide eligibility before counting events
 
-### The study end limits every row
+Consider 100 policies observed for 18 months with annual mortality 0.19 under a constant force. We expect 19 deaths in year one and 10% of the remaining 81, or 8.1, in the next half year. If we kept the partial rows for deaths alone, we would count 27.1 deaths against 19 plus `8.1 * 0.1 = 0.81` expected. A/E would be 1.37.
 
-Nothing is observed after the study end. Under a probability model, a death counts to the end of its row or to the study end, if that comes first. The length of the row then does not depend on whether the life dies, and the likelihood is exact for a constant force. The same limit applies to calendar splits.
+With `right_partials = false`, `exposure` compares the scheduled boundary with the study horizon before calling `_until`. All second-year rows drop out, even for earlier deaths and lapses. That leaves 19 deaths on average against 19 expected. [The million-policy simulation](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/experience_machine.jl) separately checks that overall A/E stays close to 1 across a leap cycle under three schedules.
 
-SOA and ILEC studies continue a death to the next policy anniversary and use `q * exposure`. That rule is exact under the Balducci assumption. It is a different convention, and it does not give a likelihood for each row. [Events in a partial policy year](statistics.md#Events-in-a-partial-policy-year) compares the two.
+### Dates and the length of a year
 
-### Eligibility does not depend on the outcome
+Administration records include the last day of coverage. `_after` converts that day and the inclusive study end to exclusive bounds once. Keep that conversion there to avoid shifting an event by a day.
 
-With `right_partials = false`, the package removes every row whose natural end is after the study end. It decides this before it looks at the event.
-
-Here is what goes wrong otherwise. Take 100 policies with an annual rate of 0.19 and a study of 18 months. In the first year, 19 die. In the next half year, 10% of the other 81 die, which is 8.1 deaths. Suppose the study removed the half-year rows of the survivors and kept those of the deaths. Then it would have 27.1 deaths. The expected events would be 19 for the first year and only `8.1 * 0.1 = 0.81` for the second. The A/E would be 1.37, although the rate is right. With the package rule, no half-year row counts. The study has 19 deaths and 19 expected.
-
-This is a requirement. The test is "Study-end eligibility is independent of outcome" in `test/experience_machine.jl`.
-
-### Dates
-
-**Census dates include the last day. Output dates do not.** Administration systems record the last day of coverage, so the input uses it. Calculations need half-open intervals, so the output uses them. The package converts the dates in one place, the function `_after`. If you convert dates anywhere else, you risk an error of one day.
-
-**Anniversaries are counted from the issue date.** Adding one month again and again loses the original day. Adding `n` months to the issue date does not:
+Anniversaries must retain the original day of issue. Starting January 31, adding a month to the February anniversary would give March 29 in 2024. Counting months from issue gives March 31.
 
 ```@example design
 issue = Date(2024, 1, 31)
@@ -331,90 +213,59 @@ step_by_step = accumulate((date, _) -> date + Month(1), 1:4; init = issue)
 DataFrame(; month = 1:4, from_issue, step_by_step)
 ```
 
-**A schedule does not set the exposure.** The schedule says where rows start. The day count says how long they are. If the schedule also set the length of a year, adding a split at January 1 would change the exposure of every policy. The test is "Year fractions are independent of the schedule".
-
-**A complete policy year has an exposure of 1.** The default day count divides by the actual length of the policy year, 365 or 366. Then `1 - (1 - q)^1 = q`, and a full year gives back the annual rate in the table, also in a leap year. A fixed year of 365.25 days would not.
+The schedule chooses dates. The day count assigns years to those dates. Keeping them separate lets us report by calendar year while giving a full policy year exposure 1, whether it has 365 or 366 days. Then `1 - (1 - q)^1 = q` even in a leap year. A fixed denominator of 365.25 would lose that property.
 
 ### Why a constant force
 
-Suppose that the probability of survival depends only on the length of a row, and that survival multiplies across rows. Then the survival function ``S`` must satisfy
+Given the annual rate, `AnnualProbability()` needs only the length of the row. If survival depends on length alone and survival probabilities multiply over adjacent intervals, then
 
 ```math
 S(s + t) = S(s)\, S(t).
 ```
 
-The only survival functions that do this have the form ``S(t) = e^{-mt}``. That is a constant force.
+For a positive survival function with ``S(0)=1`` this gives ``S(t) = e^{-mt}``. A constant force follows from those requirements. Whether it fits actual mortality is a [separate question](statistics.md#Why-a-constant-force).
 
-So the choice follows from the design. `AnnualProbability()` calculates expected events from `exposure` and nothing else. A constant force is the only assumption that allows this. Uniform deaths and Balducci also need to know where the row starts in the policy year. They use `IntervalProbability()`, where your function can read the dates of the row.
+Version 3.0 also supports `IntervalProbability()`. The caller uses dates to compute the probability between fractions ``s`` and ``t`` of a policy year, conditional on survival to ``s``.
 
-This does not claim that mortality is constant during a year. At the rates of most mortality studies, the difference is small. [Why a constant force](statistics.md#Why-a-constant-force) gives the numbers.
+| Assumption | Probability of death from time ``s`` to ``t`` of the policy year |
+|:---|:---|
+| Constant force | ``1 - (1 - q)^{t - s}`` |
+| Uniform deaths | ``\dfrac{(t - s)\,q}{1 - s\,q}`` |
+| Balducci | ``\dfrac{(t - s)\,q}{1 - (1 - t)\,q}`` |
 
-### Four quantities that look alike
+MortalityTables and LifeContingencies already share the within-year assumptions. Passing one probability avoids maintaining a second implementation and works just as well for lapses. See the [worked comparison](within_year.md) and [tests of all three formulas](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/interval_probability.jl).
 
-| Quantity | Calculated as | Meaning |
-|:---|:---|:---|
-| Observed rate | `actual / exposure` | Events per year of exposure |
-| Intensity `m` | `events / exposure` for `EventIntensity()` rows with one common rate | The force of mortality. It can be more than 1. |
-| Annual probability `q` | `1 - exp(-m)` for a constant force | The chance of the event in one year. It cannot be more than 1. |
-| A/E | `actual / expected` | The experience compared with an assumption |
+### Which inferences survive aggregation?
 
-The summary column is named `rate`, not `q`, because it is not always an annual probability. With partial rows, deaths divided by exposure is only close to ``q``.
+The summary calls `actual / exposure` a `rate`. For unweighted events under one common intensity, `events / exposure` estimates ``m``, which can exceed 1. With partial years it generally takes a separate fit to estimate annual probability ``q``. Under a constant force `1 - exp(-m)` converts the intensity to that probability. A/E uses `actual / expected` instead.
 
-### Amounts are not counts
-
-For independent policies with amounts ``w_i``, the variance of the actual claims is
+For independent policies with amounts ``w_i`` and event indicators ``A_i``, the variance of total claims is
 
 ```math
 \sum_i w_i^2 \operatorname{Var}(A_i).
 ```
 
-Weighted totals keep the sum of ``w_i A_i``. They do not keep what the variance needs. A Poisson interval on an amount would depend on the currency unit: dollars and thousands of dollars would give different answers. So confidence intervals, limited fluctuation credibility and the likelihood raise an error for weighted totals. Bühlmann–Straub credibility accepts them, because you supply `k` in the same units as the exposure.
+Summing ``w_i A_i`` discards the squared weights needed for this variance. Treating dollars as Poisson counts would give different confidence limits on A/E if we switched to thousands of dollars. Weighted totals therefore rule out Poisson intervals, limited fluctuation credibility, the likelihood and the Gamma update. Bühlmann–Straub still works with `k` in the same units as weighted exposure.
 
-### When the Gamma posterior is exact
-
-`gamma_posterior` adds the events to the prior shape, and the exposure to the prior rate. This is exact under five conditions:
-
-1. The rows use `EventIntensity()`.
-2. The rows are not weighted.
-3. Each group has one common intensity, or one multiplier on known intensities.
-4. The lives are independent.
-5. The end of observation says nothing about the risk of a life.
-
-The package checks the first two. The others are about the data, so no code can check them. If condition 3 fails, use `study_loglikelihood` in your own model.
+The [Gamma update](bayesian.md) adds events to the prior shape and the chosen offset to the prior rate. The code checks for unweighted intensity observations. The analyst must justify independent lives, noninformative censoring and one common intensity or baseline multiplier per group. For partial pooling, use the row likelihood in a [custom model](turing.md).
 
 ## Julia implementation
 
-### Types choose the formulas
+### Where the time goes
 
-Each model is a type with no fields. Julia chooses the method of three small functions from the model: `_until` for the event rule, `_expected` for the expected events and `_logterm` for the likelihood. The two probability models share one `_until` method, because they have the same event rule. A few other places check the model type, to reject a use that is not valid.
+The measurements below separate building the table from using it. A sampler can evaluate the same observations thousands of times. Building the table once took 248 ms. Each evaluation of the likelihood took 1.0 ms from rows or 6 ns from totals, with no allocations in either benchmark.
 
-`Study` has type parameters for the schedule, the model and the day count. Julia then compiles `exposure` for that exact combination. A `Study` cannot change after you make it, so you can use one study in many threads.
+`Study` carries the schedule, model and day count as type parameters, so Julia can specialize `exposure` for their combination. For late entry, `_step` finds the anniversary interval directly. A 1950 issue entering in 2025 skips 900 monthly steps. Its 2025 rows cost the same to build in this benchmark as those for a 2024 issue.
 
-### All rows have one type
+`exposure_table` first converts the census to columns. That gives [rows with and without end dates](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/studies.jl) a common type. Erasing the concrete type made `experience_totals` about 35 times slower. A vector of named tuples also satisfies [Tables.jl](https://tables.juliadata.org/stable/), so users who load DataFrames can call `DataFrame(rows)` without adding a dependency to ExperienceAnalysis.
 
-`exposure_table` returns a vector of named tuples, and all rows have the same concrete type. A census with some missing end dates does not break this, because the census is converted to columns first. In `experience_totals`, the same rows take about 35 times longer when Julia does not know their type.
+Functions supplied as `event`, `expected`, `by`, `weight` or a rate often pass through several methods. Julia can skip specialization when a method only forwards a function. An explicit type parameter such as `rate::F` with `where {F}` requests specialization. Benchmark the whole loop before removing one.
 
-A vector of named tuples is also a valid table in [Tables.jl](https://tables.juliadata.org/stable/). `DataFrame(rows)` works, and the package does not need to depend on DataFrames.
+### Numbers in the likelihood
 
-### Functions as arguments
+Expected events in the table are data stored as `Float64`. Parameters passed to `_logterm` keep their number type so automatic differentiation can carry derivatives through the calculation. Turing stays in a separate example project. [Its checks](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/examples/turing/checks.jl) compare likelihoods and gradients with known answers.
 
-`event`, `expected`, `by`, `weight` and the rate in `study_loglikelihood` can all be functions. Julia does not always compile a special version of a method for a function that it only passes on. The code asks for one with a type parameter, for example `rate::F` with `where {F}`. These parameters look unnecessary. Do not remove them.
-
-### Boundaries are calculated, not found by stepping
-
-A policy issued in 1950 can enter a study in 2025. `_step` calculates the number of the interval from the two dates. It does not visit the 900 months before the study. The cost depends on the number of rows in the study, not on the age of the policy.
-
-### Build the rows once, evaluate them many times
-
-A sampler calls the likelihood thousands of times with the same data. `exposure_table` does all the work with dates once. `study_loglikelihood` then only reads rows, and it allocates no memory.
-
-The two functions also treat numbers differently. Expected events in a table are data, so they are stored as `Float64`. Model parameters in the likelihood keep their own type. Automatic differentiation needs this, because it passes special number types through the code. A conversion to `Float64` in `_logterm` would break gradients.
-
-`_logterm` returns `-Inf` for a parameter outside its range, so a sampler can reject the value and continue. It uses `log1p` and `log1mexp` because `log(1 - (1 - q)^t)` loses precision when `q` is very small. A test uses `q = 1e-20`.
-
-### Turing is optional
-
-Turing has many dependencies, and most users do not need it. The package supplies a likelihood that any Julia sampler can call. The two examples in `examples/turing` have their own project, and a separate CI job checks their likelihoods and gradients.
+Out-of-range proposals give `-Inf` so a sampler can reject them. For very small `q`, direct evaluation of `log(1 - (1 - q)^t)` can lose the probability entirely. `log1p` and `log1mexp` preserve it even in the [test with `q = 1e-20`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/bayesian.jl).
 
 ### Measurements
 
@@ -431,7 +282,7 @@ These are median times on an Apple M4 with Julia 1.13.4. The study has 100,000 p
 | `exposure`, monthly rows in 2025, issued 1950 | 1.7 μs | 2 KiB |
 | `exposure`, monthly rows since 1950 | 126 μs | 96 KiB |
 
-Run this code with BenchmarkTools in your environment to repeat them:
+To repeat the measurements, run the following with BenchmarkTools.
 
 ```julia
 using BenchmarkTools, Dates, ExperienceAnalysis, Random
@@ -482,28 +333,15 @@ late_entry, full_history = monthly(Date(2025, 1, 1)), monthly(typemin(Date))
 
 ## How to extend the package
 
-**Public** means that a name is exported and has an entry in the [API reference](api.md). A change to it needs a new major version. Everything else is **internal** and can change in any release. This includes every name that starts with `_`, the abstract types `Schedule` and `ObservationModel`, and the fields of the totals.
+### Public interfaces
 
-| To add | Public? | What you write |
-|:---|:---|:---|
-| A day count | Yes | A subtype of `DayCount` and a `yearfrac` method |
-| A statistic in your own code | Yes | A function that reads the rows |
-| A schedule | No | A subtype of `Schedule` and a `_bounds` method |
-| A credibility method | No | A type, a `credibility` method and changes in `experience_summary` |
-| An observation model | No | Several methods and checks, listed below |
+Start with the exported names in the [API reference](api.md). Most new statistics can read the rows directly. For a day count, [define a convention](intervals.md#Define-a-convention) with `DayCount` and `yearfrac`. Test a full year, a leap year and a split period. Document any failure of additivity. A nonpositive or nonfinite exposure raises a `DomainError`.
 
-### A day count
-
-[Define a convention](intervals.md#Define-a-convention) has a complete example. Two things need attention:
-
-- Every row must have positive exposure. If not, `exposure` raises a `DomainError`.
-- If the convention is not additive, splitting a schedule changes the total exposure. Document this.
-
-Test it with one full year, a leap year, and a period split into two parts.
+Breaking changes to the public API require a major release. The abstract types `Schedule` and `ObservationModel`, names beginning with `_` and the fields of `ExperienceTotals` are internal. These details can change in any release.
 
 ### A schedule
 
-Write one method: `_bounds(schedule, issue, date)`. It returns the start of the interval that contains `date` and the start of the next interval. This example starts a row at the beginning of each fiscal year:
+To add a fiscal year, define a subtype of `Schedule` and one method. Given a date, `_bounds` returns the start of its fiscal year and the start of the next one. The existing code handles policy anniversaries, study dates and partial intervals.
 
 ```@example design
 struct FiscalYear <: ExperienceAnalysis.Schedule
@@ -524,117 +362,44 @@ fiscal_rows = exposure(fiscal_study, Date(2023, 7, 1), missing)
 select(DataFrame(fiscal_rows), :from, :until, :policy_year, :exposure)
 ```
 
-It works with `Split`, the study dates and partial intervals, with no other change.
-
-Check these points:
-
-- `left <= date < right` for every date on or after the issue date.
-- Every date in an interval gives the same two bounds.
-- The result does not depend on the outcome or on the study dates.
-- The method calculates the bounds directly. It does not step from the issue date.
-- If there is no next interval, `right` is `typemax(Date)`.
-
-Add the schedule to "Split schedules" and to "Late entry agrees with clipping the original schedule".
+Check `left <= date < right` for every date on or after issue. All dates in an interval must give the same bounds regardless of outcome or study dates. Find them directly and use `typemax(Date)` for an open right end. Add cases to "Split schedules" and "Late entry agrees with clipping the original schedule".
 
 ### An observation model
 
-A new model is more than a formula for expected events. Answer these questions first:
+Specify the rate units, valid range, event rule and likelihood together. Work out what a split reveals and whether totals suffice before writing methods.
 
-1. **Where does exposure stop after the event?** Check that actual and expected events have the same average, as in [One type sets the event rule, the expected events and the likelihood](#One-type-sets-the-event-rule,-the-expected-events-and-the-likelihood).
-2. **What does the user supply?** State the units and the valid range.
-3. **What is the log likelihood of one row?** It must use the same rule for exposure.
-4. **What happens when a row splits?** State what stays the same and what changes.
-5. **Are totals enough for the likelihood?** If not, totals must raise an error.
-6. **Which inference is valid?** Poisson intervals, the Gamma posterior and transaction matching each need their own answer.
+1. In `src/exposure.jl` define a subtype of `ObservationModel` and its `_until` method. Include it in `_BinaryModel` only for a binary outcome with exposure through the interval end.
+2. Implement `_expected` and range checks in `src/studies.jl`. In `src/bayesian.jl` implement `_logterm` for generic numeric types and review `_require_intensity`.
+3. In `src/summaries.jl` update the `model` field of `ExperienceTotals` and check the limit on `actual` in `_contribution`. Decide which totals and count intervals are valid.
+4. Review transaction matching in `src/transactions.jl`. Rows carrying a model currently require `EventIntensity()`. Export the new type in [`src/ExperienceAnalysis.jl`](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/src/ExperienceAnalysis.jl).
 
-Then change the code:
+Use [the interval probability tests](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/interval_probability.jl) as a pattern for agreement with an existing model, split rows, endpoints, known answers and invalid uses.
 
-| Where | What |
-|:---|:---|
-| `src/exposure.jl` | The type and `_until`. Add it to `_BinaryModel` if each row has at most one event and exposure continues to the end of the row. |
-| `src/studies.jl` | `_expected`, with a check of the range |
-| `src/bayesian.jl` | `_logterm`, for any number type. Check `_require_intensity`. |
-| `src/summaries.jl` | The `model` field of `ExperienceTotals`, and any limit on `actual` |
-| `src/transactions.jl` | Transactions accept only `EventIntensity()`. Decide if this is still right. |
-| `src/ExperienceAnalysis.jl` | The export |
+### Summaries and credibility
 
-`test/interval_probability.jl` is a good pattern for the tests. It compares the rows with another model, checks a case with a known answer, checks split rows, checks both ends of the range and lists the uses that must fail.
+For grouped statistics, `_aggregate` keeps one running total per group in order of first appearance. Accumulate quantities that can be added across batches and form ratios at the end.
 
-### A credibility method
-
-Add a type and a method `credibility(method, volume)` that returns a weight from 0 to 1. Decide what the volume is. Limited fluctuation uses the number of events. Bühlmann–Straub uses exposure.
-
-`experience_summary` accepts only the two methods it knows. It must choose the right volume and reject amounts where the method needs counts. For a new method, change the type of the keyword and both decisions in `_summary`. Test it against a published example, as `test/published.jl` does.
-
-### A summary or an inference method
-
-Start outside the package. The rows have every column, so most statistics need only a short function and no internal code.
-
-If it belongs in the package, use `_aggregate`. It groups the rows, keeps one running total for each group and returns the groups in the order of first appearance. Keep only values that you can add across batches. Calculate ratios at the end. If the method needs counts, raise an error for weighted rows.
+A new credibility method needs a type and `credibility(method, volume)` returning a weight from 0 to 1. Extend the keyword type in `experience_summary`. In `_summary` choose the volume and decide whether amounts qualify. Limited fluctuation uses counts and Bühlmann–Straub uses exposure. [Published examples](https://github.com/JuliaActuary/ExperienceAnalysis.jl/blob/master/test/published.jl) from the SOA, IAI and Gerber provide independent checks.
 
 ## Alternatives considered
 
-| Alternative | Why the package does not use it |
-|:---|:---|
-| A Boolean for continued exposure, as in 2.x | It can disagree with the expected events and the likelihood. |
-| `Study((a, b), model)` with a tuple of schedules | A schedule made of schedules works everywhere a schedule works. |
-| `refine(a, b)` or `union(a, b)` to combine schedules | "Refine" reads as "improve". A union of two date intervals usually means one longer interval. `Split` says what happens. |
-| A function such as `(from, until) -> years` as the day count | DayCounts.jl already has the standard conventions, with names and tests. |
-| The SOA and ILEC rule as the default | It has no exact likelihood for each row, and it counts exposure that the study did not observe. |
-| Uniform deaths as the default | It needs the position of a row in the policy year. It also has no form for a rate that changes during the year. |
-| Returning a `DataFrame` | Every user would need DataFrames. Rows of one type are also faster in loops. |
-| Approximate totals for probability models | The result would be wrong by an unknown amount, with no warning. |
+A tuple of schedules in `Study` would require separate handling wherever a single schedule works. Making `Split` a schedule lets us nest it. We chose the name over `refine`, which suggests improvement, and `union`, which can suggest merging intervals. Similarly, using DayCounts.jl in place of a `(from, until) -> years` callback gives users named, tested conventions.
 
-### Why the assumptions for part of a year stay in MortalityTables
-
-Uniform deaths, constant force and Balducci describe a *table*. They say how to read an annual rate at a fraction of a year. MortalityTables already has them, and LifeContingencies uses the same types. A second copy here could drift away from the first. These names also mean little for a lapse study.
-
-`IntervalProbability()` connects the two packages with a number. Your function calculates the probability of the event between two ages, given survival to the first. The model uses this probability as the expected events and in the likelihood:
-
-| Assumption | Probability of death from time ``s`` to ``t`` of the policy year |
-|:---|:---|
-| Constant force | ``1 - (1 - q)^{t - s}`` |
-| Uniform deaths | ``\dfrac{(t - s)\,q}{1 - s\,q}`` |
-| Balducci | ``\dfrac{(t - s)\,q}{1 - (1 - t)\,q}`` |
-
-Any other rule works too, if it gives a conditional probability for the row. [Choose how deaths fall within a year](within_year.md) shows the code. `test/interval_probability.jl` checks all three formulas.
+We also considered approximating binary likelihoods from totals. Two studies can have the same number of deaths and exposure years but different lengths of the intervals containing the deaths. A shortcut using totals for both would silently assign them the same binary likelihood.
 
 ### Possible future work
 
-These are ideas, not promises. None of them has a planned interface.
+These are open questions with no planned interface.
 
-- **SOA and ILEC exposure.** Users who must match published ILEC cells exactly would need a third rule for deaths. `IntervalProbability()` with Balducci does not give it, because exposure still stops at the study end. The open question is what likelihood it should have.
-- **Intensities that change within a row.** The tutorial from issue integrates its own hazard. If more studies do this, a common way to supply an integrated hazard could help.
-- **Amounts with uncertainty.** Totals could also keep the sum of squared amounts. That would allow an approximate variance for A/E by amount.
+- **SOA and ILEC exposure.** Matching published cells would require a different continuation rule. Balducci probabilities alone still leave deaths capped at study end. What likelihood would accompany the rule?
+- **Varying intensity.** Could other studies reuse the integrated hazard calculation in the [inception example](inception.md)?
+- **Uncertainty by amount.** What additional sums, including squared amounts, would support an approximate variance for A/E?
 
 ## Checklist for a change
 
-**Correctness**
-
-- Does it decide whether a row is in the study after it looks at the outcome? It must not.
-- If the assumed rate is right, do actual and expected events still have the same average?
-- What happens when a row splits in two? Is that the behavior in the table of invariants?
-- Is every exposed day still in exactly one row?
-- Does it convert a date anywhere except in `_after`?
-
-**Aggregation and inference**
-
-- Does the total keep everything that the likelihood needs? If not, does it raise an error?
-- Can the calculation run on separate batches and then add the results?
-- Is it valid for amounts, or only for counts?
-
-**Scope**
-
-- Is the assumption specific to mortality? If so, does it belong in MortalityTables or in the user's function?
-- Is it a requirement, a convention or an engineering choice? Say so in the documentation.
-
-**Code**
-
-- Do the rows still have one concrete type?
-- Do model parameters keep their number type, so that gradients work? Run `examples/turing/checks.jl`.
-- If it is for speed, is there a measurement before and after?
-
-**Tests**
-
-- Which invariant in the table does it touch, and does a test fail if you break it?
-- Is there a published example or an exact answer to compare with?
+- Is the change a mathematical requirement, an actuarial convention or an implementation choice? Does a mortality-specific assumption belong in the rate function?
+- Does eligibility still ignore the outcome? Does `_after` handle the last day exactly once?
+- When the assumed rate is right, do actual and expected events agree on average? Check a known answer or a published example.
+- Which [invariants](#Mathematical-invariants) apply to a split or late entry? Would the named tests catch a regression?
+- Can we pool disjoint batches? Do we reject insufficient totals and distinguish amounts from counts?
+- Do rows retain a concrete type and parameters retain their derivatives? Check `examples/turing/checks.jl` and measure performance before and after any optimization.

@@ -1,10 +1,10 @@
 # Exposure conventions
 
-A `Study` splits each policy into exposure rows. This page explains which dates start a new row, which days are observed, and how days become years.
+A row includes `from` and ends the day before `until`. To find the row for a date, use `r.from <= date < r.until`. Census and study dates include the last day.
 
 ## Choose the boundaries
 
-Each schedule specifies dates on which a new interval starts. `Split` uses the union of those dates. It gives the coarsest schedule that respects every input boundary. Reordering, regrouping or repeating inputs produces the same intervals.
+Start a new row whenever the rate or the group you report can change. Use `Split` to combine schedules. It starts a row on each distinct boundary in any of them. The order, grouping and repetition of schedules make no difference.
 
 | Schedule | Boundaries |
 |:---|:---|
@@ -13,7 +13,9 @@ Each schedule specifies dates on which a new interval starts. `Split` uses the u
 | `Cutpoints(dates)` | Specific dates, such as a change in rates |
 | `Split(Anniversary(Year(1)), Calendar(Year(1)))` | Policy anniversaries and January 1 |
 
-Periods must be positive. Monthly anniversaries from January 31 return to March 31 after February. February 29 maps to February 28 in common years and returns to February 29 in leap years. With `Cutpoints` alone, a target event on or after the last cut needs a finite `study_end` under a probability model.
+`Anniversary` and `Calendar` take positive periods. Anniversaries always count from issue. Monthly anniversaries from January 31 return to March 31 after February. An annual anniversary on February 29 falls on February 28 in common years and returns to February 29 in leap years.
+
+With `Cutpoints` alone, the last interval has no scheduled end. For a probability model, supply a finite `study_end` if the target event can occur on or after the last cut.
 
 ```@example intervals
 using Dates, DataFrames, ExperienceAnalysis
@@ -25,7 +27,7 @@ schedule = Split(annual, calendar, change)
 nothing # hide
 ```
 
-This policy was issued on July 1, 2023 and ended in death on February 10, 2024:
+For a policy issued July 1, 2023, this schedule starts new rows on January 1 and February 1, 2024. The death on February 10 falls in the row starting February 1.
 
 ```@example intervals
 issue = Date(2023, 7, 1)
@@ -39,11 +41,9 @@ rows = exposure(study, issue, death; event = true)
 select(DataFrame(rows), :from, :until, :policy_year, :exposure, :actual)
 ```
 
-Census and study dates are inclusive. Output intervals are half-open. The date test is `r.from <= date < r.until`, so February 1 belongs to exactly one row. The field `policy_year` always describes the beginning of a row. Include annual anniversaries in the schedule when policy year must be constant throughout a row.
-
 ### Calendar boundaries
 
-`Calendar(period)` uses fixed calendar dates. The dates do not depend on the policy.
+`Calendar(period)` starts new rows on the same dates for all policies. By default, the first row begins at issue or study start, whichever comes later.
 
 | Schedule | New interval starts on |
 |:---|:---|
@@ -52,9 +52,7 @@ Census and study dates are inclusive. Output intervals are half-open. The date t
 | `Calendar(Month(1))` | The first day of each month |
 | `Calendar(Week(1))` | Each Monday |
 
-A policy's first row starts on its issue date, or on the study start if that is later. The next rows start on the calendar dates.
-
-With `Calendar` alone, a row can cross a policy anniversary. The policy below was issued on July 1, 2023. Its second row runs through 2024 and crosses the anniversary on July 1, 2024, but its `policy_year` is 1 because that is the policy year on January 1.
+A calendar row can cross an anniversary. `policy_year` gives the year at `from`. For the July 1, 2023 issue below, the row for 2024 shows policy year 1 because the second policy year begins on July 1, 2024.
 
 ```@example intervals
 calendar_study = Study(calendar, EventIntensity())
@@ -64,7 +62,7 @@ crossing = exposure(calendar_study, issue, Date(2024, 12, 31))
 select(DataFrame(crossing), :from, :until, :policy_year)
 ```
 
-Combine it with `Anniversary(Year(1))` in a `Split` so that each row has one policy year:
+Include `Anniversary(Year(1))` in `Split` to keep each row within one policy year.
 
 ```@example intervals
 both_study = Study(Split(annual, calendar), EventIntensity())
@@ -76,14 +74,11 @@ select(DataFrame(split_rows), :from, :until, :policy_year)
 
 ## Study dates
 
-`study_start` and `study_end` are the first and last observed days. Both days are included.
+Both `study_start` and `study_end` count. A policy already in force enters on `study_start`, with `policy_year` still measured from issue. A policy outside the study dates contributes no rows. An event after `study_end` leaves `actual` at zero.
 
-- A policy issued before `study_start` enters the study on that date. Its `policy_year` still counts from issue.
-- A policy that ended before `study_start` has no rows.
-- Exposure stops at the end of `study_end`. An event after `study_end` is not counted.
-- A policy that is still in force has `missing` as its end date. It needs a finite `study_end`.
+Use `missing` for an open policy's end date and give the study a finite `study_end`.
 
-Do not count time before the study start. An in-force extract holds only policies that survived to that date. The deaths before it are missing, so the extra time would lower A/E.
+If your census starts with the policies in force on `study_start`, exclude earlier exposure. The census omits lives that died before that date, so counting earlier years would lower A/E.
 
 ```@example intervals
 window = Study(
@@ -106,9 +101,11 @@ select(DataFrame(entered), :from, :until, :policy_year, :exposure)
 
 ## Continuation and partials
 
-`EventIntensity()` counts time through the exit day. `AnnualProbability()` and `IntervalProbability()` credit the target event through the end of its interval. All stop at study end. SOA and ILEC studies instead continue a death to the next anniversary; see [Events in a partial policy year](statistics.md#Events-in-a-partial-policy-year). Only an event observed within the study contributes to `actual`. Competing exits stop on the recorded day.
+`EventIntensity()` counts through the exit day. With `AnnualProbability()` or `IntervalProbability()`, only the target event gets exposure through the rest of its interval, up to `study_end`. Other exits stop exposure on the recorded day.
 
-Here the policy from the first example is in a study that ends on March 31, 2024. The death on February 10 receives exposure to the end of the study:
+For a single policy, **set `event = true` to count the target event**. Otherwise `exposure` records `actual = 0` and stops at exit even under a probability model.
+
+Here the February 10 death gets exposure through March 31, 2024, when the study ends. The [SOA and ILEC rule](statistics.md#Events-in-a-partial-policy-year) continues exposure to the next anniversary.
 
 ```@example intervals
 binary_study = Study(
@@ -123,19 +120,24 @@ continued = exposure(binary_study, issue, death; event = true)
 select(DataFrame(continued), :from, :until, :exposure, :actual)
 ```
 
-- `left_partials = false` drops an interval truncated by study start. A period starting on a boundary or at issue stays.
-- `right_partials = false` drops an interval whose natural end lies after study end for deaths, lapses and survivors alike.
-- No overlap, or exclusion of every interval, returns an empty collection.
+By default, `Study` keeps intervals cut short by the study dates. You can exclude them at either end.
+
+- `left_partials = false` drops an interval cut short by `study_start`. An interval beginning at issue or on a scheduled boundary still qualifies.
+- `right_partials = false` drops an interval scheduled to end after `study_end`, even if the insured died or the policy lapsed before then.
+
+If the study dates or partial interval rules exclude every row, `exposure` returns an empty vector.
 
 ## From a census to rows
 
-`exposure_table(study, census; issue, termination, event, expected)` calls `exposure` for each census row and returns all the rows together.
+`exposure_table(study, census; issue, termination, event, expected)` applies `exposure` to each record in a Tables.jl source, such as a DataFrame or a vector of named tuples.
 
-- The census can be any Tables.jl table, such as a DataFrame or a vector of named tuples.
-- `issue` and `termination` name the date columns. The defaults are `:issue_date` and `:end_date`.
-- `event` marks the target event. It is a column of `true` and `false`, or a function of a census row. The default is the column `:event`. Use `nothing` if no exit counts as an event.
-- `expected` gives the rate for each row. Use an annual probability, a probability for the row or an annual intensity, to match the model. It is a number, a column name or a function of an output row. The output column `expected` holds the expected number of events.
-- Each output row keeps the census columns. The census cannot have columns named `from`, `until`, `policy_year`, `exposure`, `actual`, `expected` or `model`.
+| Argument | What to supply |
+|:---|:---|
+| `issue`, `termination` | Date column names. The defaults are `:issue_date` and `:end_date`. |
+| `event` | A Boolean column name (default `:event`) or a function of the census row. Use `nothing` to count no terminating events. |
+| `expected` | A number, a column name or a function of the exposure row. Supply an [annual probability, interval probability or annual intensity](statistics.md#Expected-events) to match the model. |
+
+Each exposure row retains the census columns. Rename any called `from`, `until`, `policy_year`, `exposure`, `actual`, `expected` or `model`. If you supply a rate, the output column `expected` holds the expected number of events for that row.
 
 ```@example intervals
 census = DataFrame(
@@ -164,7 +166,9 @@ select(
 
 ## Count days as years
 
-The `daycount` of the `Study` turns the days of a row into years. The default, `ActualActualPolicy()`, divides the days by the length of the policy year, 365 or 366. If a row crosses an anniversary, each part uses its own policy year. To calculate it yourself, use `yearfrac(from, until, ActualActualPolicy(issue))`. Pass another convention with the `daycount` keyword of `Study`. ExperienceAnalysis defines `ActualActualPolicy`. The other conventions come from [DayCounts.jl](https://juliafinance.github.io/DayCounts.jl/dev/), and ExperienceAnalysis exports them.
+The default, `ActualActualPolicy()`, divides the days observed in each policy year by the length of that year, 365 or 366 days. A row crossing an anniversary uses the appropriate denominator on each side.
+
+To check the calculation, use `yearfrac(from, until, ActualActualPolicy(issue))`. To change it, pass `daycount` to `Study`. ExperienceAnalysis defines `ActualActualPolicy` and re-exports the other conventions from [DayCounts.jl](https://juliafinance.github.io/DayCounts.jl/dev/).
 
 | Convention | Length of a year |
 |:---|:---|
@@ -174,7 +178,7 @@ The `daycount` of the `Study` turns the days of a row into years. The default, `
 | `Actual360()` | 360 days |
 | `Thirty360()`, `ThirtyE360()` | 360 days, counting every month as 30 days |
 
-The policy below was issued on July 1, 2023. Its first policy year contains February 29, 2024.
+The first policy year for a July 1, 2023 issue includes February 29, 2024. It counts as exactly one year under `ActualActualPolicy`.
 
 ```@example intervals
 from = Date(2023, 7, 1)
@@ -193,10 +197,11 @@ DataFrame(
 
 ### Limits of 30/360
 
-The 30/360 conventions count every month as 30 days. This has two effects on short rows.
+Use a convention that counts actual days for short rows or when a split must preserve total exposure. The 30/360 conventions work best for whole months.
 
-- **Some days have no exposure.** A row from January 30 to January 31 has zero days under `Thirty360()` and `ThirtyE360()`. For example, a policy issued on January 30, 2023 that ends on January 30, 2024 has such a last row. A row with no exposure can't hold an event, so building the exposure table raises a `DomainError`.
-- **Splitting a row can change its exposure.** `Thirty360()` counts January 2025 as 30 days. Split at January 31, the same month counts as 31 days:
+Under `Thirty360()` and `ThirtyE360()` a row from January 30 to January 31 has zero exposure. This can happen in the last row of a policy issued January 30, 2023 that ends January 30, 2024. Zero exposure raises a `DomainError` even without an event.
+
+Splitting can also change the total. `Thirty360()` counts 30 days in January 2025 as one interval and 31 days if you split at January 31.
 
 ```@example intervals
 function january_exposure(schedule, daycount)
@@ -224,11 +229,9 @@ DataFrame(
 )
 ```
 
-When splits must keep total exposure the same, or rows can be a few days long, use the default or another convention that counts actual days. 30/360 works well for rows made of whole months.
-
 ### Define a convention
 
-For a convention that DayCounts.jl does not have, define a subtype of `DayCount` and a `yearfrac` method for it. This one uses a 365.25-day year:
+Define a subtype of `DayCount` and a `yearfrac` method. This example divides the number of days by 365.25.
 
 ```@example intervals
 struct Actual36525 <: DayCount end
@@ -244,7 +247,7 @@ row.exposure
 
 ## What survives a split?
 
-For unchanged time at risk, an additive year fraction and a constant intensity, splitting preserves total exposure, expected events and the likelihood. The policy from the first example gives the same totals from one row and from three.
+With `EventIntensity()` and a constant intensity, splitting preserves total exposure, expected events and the likelihood if the same days count and the year fractions add up. Check the dates first, since excluding partial intervals can change them. Here the first policy gives the same results in one row and in three.
 
 ```@example intervals
 coarse_study = Study(annual, EventIntensity())
@@ -262,13 +265,15 @@ DataFrame(
 )
 ```
 
-Excluding partial intervals can change which days enter the study. Always compare the windows first.
+With a probability model, splitting can change A/E and the likelihood. A death in the first half of a year gets exposure only through that half if the year is split there.
 
-For a fixed window, conditional survival probabilities multiply. With a 10% conditional probability of death in each half, the full-year probability is `1 - 0.9 * 0.9 = 0.19`. Only survivors enter the second half. The two row expectations sum to 0.20 for someone observed in both halves. A death in the first half earns exposure only through that half. Changing the observation intervals can therefore change A/E and the binary likelihood.
+For a fixed period, multiply the conditional survival probabilities. With a 10% probability of death in each half given survival to its start, the annual probability is `1 - 0.9 * 0.9 = 0.19`. The two expected counts sum to 0.20 for a life observed in both halves. Only survivors contribute a second row.
 
 ## Combine batches
 
-Use `experience_totals` to combine batches of one study. Put each row in exactly one batch. Add the totals, then compute A/E, credibility or a posterior. Empty batches contribute zero. Addition checks model, weighting status and presence of expectations. Keep the units, study definitions and weight conventions consistent across batches.
+Add `experience_totals` across batches before computing A/E, credibility or a posterior. Include each row exactly once. An empty batch adds zero.
+
+The package rejects different models, a mix of weighted and unweighted batches, or expectations on only some rows. Use the same study definition, units and weights throughout.
 
 ```@example intervals
 batch1 = experience_totals(rows[1:1])
@@ -278,4 +283,4 @@ batch2 = experience_totals(rows[2:end])
 DataFrame(experience_summary(batch1 + batch2))
 ```
 
-See the Society of Actuaries' [Experience Study Calculations](https://www.soa.org/globalassets/assets/files/research/experience-study-calculations.pdf).
+For the industry conventions, see the Society of Actuaries' [Experience Study Calculations](https://www.soa.org/globalassets/assets/files/research/experience-study-calculations.pdf).

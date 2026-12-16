@@ -1,34 +1,38 @@
 # Model each policy from issue
 
-**Can one model of each policy's life replace a grid of A/E cells?** A traditional study divides experience into cells and compares each cell with a table. Here we write hazards for death and lapse as functions of attained age and time since issue. Every policy contributes the part of its life the study observed. One Bayesian fit gives smooth select and ultimate rates, a projection for a new policy with credible intervals and checks against the familiar cells.
+Suppose you have five years of experience and want to project a new policy for 10 years. Some of the older policies in your study have already reached those later durations. How can you use their experience when you only see part of each policy's history?
 
-This tutorial uses the example environment from [Partial pooling with Turing](turing.md). The census is simulated from known hazards, so you can compare the fit with the truth. With your own data, replace the census and skip the comparisons with the true hazards.
+We'll fit mortality by attained age and duration, and lapse by duration, in one Bayesian model. We'll use the same functions to simulate a census, fit the model and project a policy issued at age 45. The familiar A/E cells give us a way to check the fit.
 
-## 1. Load the example
+## The policies in the study
 
-Set up `examples/turing` as described in the [Turing tutorial](turing.md). Start Julia with several threads so the four chains run in parallel, then include the example in a fresh session.
+Set up `examples/turing` as in [Partial pooling with Turing](turing.md). From the repository root, start a fresh Julia session with enough threads to run four chains in parallel.
 
 ```sh
 julia --threads=4 --project=examples/turing
 ```
+
+At the Julia prompt, load the model and the simulated census.
 
 ```julia
 include("examples/turing/inception.jl")
 length(census.policy_id)   # 26_597 policies
 ```
 
-The file simulates 40,000 policies issued from 2000 to mid-2024, with issue ages 30 to 65. It follows each from issue to death, lapse or December 31, 2024. Then it keeps what an insurer would hold for a study of 2020–2024: policies in force on January 1, 2020, plus later issues. Policies that left before 2020 are absent, as they would be in an in-force extract.
+The file simulates 40,000 policies issued from 2000 to mid-2024 at ages 30 to 65. It follows each policy until death, lapse or December 31, 2024. For our study of 2020–2024, we keep the policies in force on January 1, 2020 and all later issues.
 
-The generating hazards are annual intensities:
+Here are the hazards (annual intensities) used in the simulation. With your own census, skip comparisons with these known values.
 
 | Decrement | Hazard | True values |
 |:---|:---|:---|
 | Death | `exp(a + b * (age - 50) + s * (policy_year <= 2))` | `exp(a) = 0.004`, `b = 0.09`, `exp(s) = 0.6` |
 | Lapse | `exp(l[min(policy_year, 3)])` | 10%, 7% and 4% in years 1, 2 and 3+ |
 
-## 2. Observe each policy from study entry
+## When does exposure begin?
 
-"From issue" describes the model, not the exposure. A policy issued on July 1, 2008 and still in force in 2020 enters the study in its twelfth policy year. The model knows its duration and attained age. The years before 2020 are not exposure, because only survivors could appear in the extract. Counting that time is called immortal time bias.
+Consider a policy issued July 1, 2008 and still in force on January 1, 2020. It enters the study in its twelfth policy year. We need the issue date for duration and attained age. Should we count those earlier years as exposure?
+
+We'll start at issue or January 1, 2020, whichever comes later. `EventIntensity()` counts time at risk through death, lapse or study end. `true_rate` returns the average mortality intensity over each row. Multiplying by exposure gives expected deaths, the integral of the hazard over that period.
 
 ```julia
 study = Study(
@@ -45,7 +49,7 @@ observed = exposure_table(study, census; event = is_death, expected = true_rate)
 only(experience_summary(observed)).ae  # 0.976
 ```
 
-Now start the exposure at issue instead, to see the bias:
+Now see what happens if we remove `study_start` and count from issue for everyone.
 
 ```julia
 from_issue = Study(
@@ -63,15 +67,13 @@ inflated = exposure_table(
 only(experience_summary(inflated)).ae  # 0.47
 ```
 
-Mortality rises with age during each row. `EventIntensity()` multiplies a rate by exposure, so `true_rate` returns the average mortality over the row, and expected deaths are the integrated mortality.
+Both studies have 1,139 deaths. The first has 102,388 exposure years. The second adds 160,000 years without adding a single death, and A/E falls from 0.976 to 0.47.
 
-Both tables contain the same 1,139 deaths. The study window has 102,388 exposure years. Starting exposure at issue adds 160,000 years in which no death could have been recorded, and A/E falls from 0.976 to 0.47. A model fitted to the inflated table would understate mortality by about half.
+Think of the policy issued in 2008. Had the insured died before 2020, we'd never have seen the policy in our extract. Counting those earlier years as exposure introduces *immortal time bias*. Fitting the model to `inflated` would understate mortality by about half.
 
-`EventIntensity()` is the right observation model here. It exposes each policy from the study start or issue to its death, lapse or study end, so each row holds the time at risk that the survival likelihood in step 4 needs.
+## One table for each decrement
 
-## 3. Build one table per decrement
-
-Deaths and lapses share the same time at risk. Only the event flag differs, so build two tables with the same study. Then add the attained age at the start of each row.
+A policy that lapses contributes time at risk to both studies and an event only to the lapse study. We'll use the original `study` for both tables and change which exit counts. `with_age` adds attained age at the start of each row.
 
 ```julia
 is_lapse(policy) = policy.status == :lapse
@@ -84,11 +86,13 @@ sum(r.actual for r in deaths)   # 1_139 deaths
 sum(r.actual for r in lapses)   # 4_597 lapses
 ```
 
-Anniversary rows keep `policy_year` constant within each row, so the select multiplier and the lapse rate are constant too. Attained age rises during the row, and mortality rises with it. The model integrates mortality from the age at the start of the row to its end. Splitting rows further, with their own starting ages, leaves the likelihood unchanged. Split at January 1, for example with `Split(Anniversary(Year(1)), Calendar(Year(1)))`, if a calendar-year term enters the model.
+Between anniversaries the select multiplier and lapse rate stay constant. Calculating starting ages once saves the sampler from repeating the date arithmetic thousands of times.
 
-Compute covariates once, outside the model. The sampler then evaluates the likelihood thousands of times without repeating any date arithmetic.
+## Mortality between anniversaries
 
-## 4. Write the model
+In our Gompertz model, the log of the force of mortality rises linearly with age within each policy year. So the force at death differs from the average force over the time at risk.
+
+The log likelihood in `inception.jl` uses both. For every row we subtract the integrated hazard. For a death we also add the log of the hazard at death. Using the midpoint rate of each observed row for both terms can give probabilities of death, lapse and survival that fail to sum to 1.
 
 ```julia
 function mortality_loglikelihood(p, deaths)
@@ -104,7 +108,13 @@ function mortality_loglikelihood(p, deaths)
 end
 ```
 
-The Turing model sets the priors and adds the two likelihoods:
+We know only the day of death, so we put the death at the end of that day. This overstates age by at most one day and changes the hazard by less than 0.03% under the rates used to simulate the census.
+
+Splitting a row again leaves the likelihood unchanged if each part uses its own starting age. If you add a calendar year effect, split at January 1 with `Split(Anniversary(Year(1)), Calendar(Year(1)))`.
+
+## Fitting mortality and lapse together
+
+The lapse rate stays constant within each row, so we can use [`study_loglikelihood`](@ref) directly. We treat mortality and lapse as independent competing risks and add their log likelihoods. Each exit censors the other. A lapse ends our observation of mortality and a death ends our observation of lapse. If lapse is antiselective, model the dependence explicitly.
 
 ```julia
 @model function policy_model(deaths, lapses)
@@ -131,14 +141,11 @@ The Turing model sets the priors and adds the two likelihoods:
 end
 ```
 
-- A survival likelihood has two parts. Every row subtracts the hazard integrated over its time at risk. A death adds the log of the hazard at the moment of death. [`study_loglikelihood`](@ref) does this for a rate that is constant within each row, such as the lapse rate. Mortality changes within a row, so `mortality_loglikelihood` uses its integral and its value at the end of the row. Using one mortality rate for both parts, such as the rate at the middle of the row, would give probabilities that do not add up to 1.
-- Deaths are recorded to the day. The likelihood places each death at the end of its last exposed day, so the age at death is at most one day too high. This changes its hazard by less than 0.03%.
-- The priors are weakly informative. A Gompertz slope near 0.08 per year of age is typical of adult mortality. A standard deviation of 1 on a log intensity spans almost a factor of three either way.
-- Centering age at 50 keeps `a` and `b` from being strongly correlated.
-- The two likelihoods add because deaths and lapses are treated as independent competing risks. Each decrement censors the other. If lapse is antiselective, model the dependence explicitly.
-- The hazard functions are ordinary Julia functions. The same functions generate the census, define the likelihood and project new policies.
+The priors are weakly informative. They allow a wide range of rates while favoring plausible values. A Gompertz slope near 0.08 per year of age is typical of adult mortality. A standard deviation of 1 on a log intensity spans almost a factor of three either way. Centering age at 50 helps reduce the correlation between `a` and `b`.
 
-## 5. Sample
+### Starting the chains
+
+By default, Turing's NUTS sampler starts uniformly on (−2, 2) in the unconstrained parameter space. That puts ultimate mortality at age 50 between 0.14 and 7.4 deaths per year of exposure and the age slope anywhere between −2 and 2. The likelihood can be extremely steep there. `InitFromPrior()` gives each chain a starting point drawn from the priors.
 
 ```julia
 model = policy_model(deaths, lapses)
@@ -157,13 +164,11 @@ display(Turing.summarystats(chains))
 sum(chains[:numerical_error])
 ```
 
-Turing's default initial values are uniform on (−2, 2) in the unconstrained space. That would put mortality at age 50 between 0.14 and 7.4 deaths per year of exposure, and the age slope anywhere between −2 and 2, where the likelihood is extremely steep. `InitFromPrior()` starts each chain from a prior draw instead.
+Check the [sampling diagnostics](turing.md#Sampling-diagnostics) before using the estimates. One run took about 200 seconds with four chains in parallel. It had no numerical errors, every `rhat` was at most 1.003 and the largest tree depth was 5.
 
-One run took about 200 seconds with four chains in parallel. A gradient over both tables of 125,063 rows takes 3.7 ms. There were no numerical errors, every `rhat` was at most 1.003 and the largest tree depth was 5.
+## How well did we recover the rates?
 
-## 6. Compare the posterior with the truth
-
-`Turing.returned` gives the named tuple of parameters for each draw. `summarize` reports a posterior mean and central 90% interval.
+`Turing.returned` gives us a named tuple of parameters for each posterior draw. We exponentiate the log intensities and the log select multiplier before calling `summarize` to get a mean and central 90% credible interval.
 
 ```julia
 draws = vec(Turing.returned(model, chains))
@@ -186,13 +191,15 @@ summarize([exp(p.l[3]) for p in draws])  # lapse, years 3+
 | Lapse, year 2 | 7.00% | 6.29% | 5.80%–6.80% | 6.3% |
 | Lapse, years 3+ | 4.00% | 3.92% | 3.81%–4.03% | 3.9% |
 
-The intervals for all three mortality parameters cover the truth. The lapse intervals for years 1 and 2 fall short of it. In this sample 448 policies lapsed in their second year against 498 expected under the true rate, a shortfall of 2.2 standard deviations. The posterior describes the experience in this sample, which ran light. Three simulations of two million policies each put lapse A/E against the true rates between 0.996 and 1.004 in every policy year, so the shortfall is sampling variation. With six parameters, one or two 90% intervals missing the truth is not unusual.
+All three mortality intervals contain the true values. Relative to its size, the select multiplier has the widest interval. Only policy years 1 and 2 inform it directly, and we had just 51 deaths in those years.
 
-The select multiplier has the widest interval relative to its size. Only 51 deaths occurred in policy years 1 and 2, and only those years inform it directly.
+The lapse intervals for years 1 and 2 fall below the true rates. The crude rates help explain why. In year 2, 448 policies lapsed against 498 expected under the true rate, a shortfall of 2.2 standard deviations.
 
-## 7. Project a new policy from issue
+In three simulations of two million policies each, lapse A/E against the true rates ranged from 0.996 to 1.004 in every policy year. This suggests sampling variation. With six parameters, one or two 90% intervals can easily miss the true values.
 
-The fitted hazards describe a policy for its whole life, not only the cells observed. For a policy issued at age 45, `projection` gives the share in force at the start of each policy year and the deaths and lapses during it. It integrates deaths over each year, because mortality rises and the number in force falls during the year. Apply it to every draw to carry parameter uncertainty into the projection.
+## A new policy issued at age 45
+
+First we'll build a select and ultimate mortality table. For each policy year we want the probability of death for a life reaching that year, assuming no lapses.
 
 ```julia
 # Probability of death in policy year k without lapses, for issue age 45
@@ -206,6 +213,8 @@ for k in (1, 2, 3, 5, 10)
     println("Policy year $k: ", summarize(rates))
 end
 ```
+
+Now allow for lapse. `projection` gives the share in force at the start of each year and the deaths and lapses during it. It integrates deaths over the year because mortality rises as the share in force falls. We project once for each posterior draw.
 
 ```julia
 projections = [projection(p, 45) for p in draws]
@@ -229,11 +238,13 @@ summarize(death_claims.(projections))
 | In force after 10 years | 58.9% | 60.1% | 59.4%–60.8% |
 | Death claim within 10 years | 2.79% | 2.82% | 2.56%–3.08% |
 
-These probabilities form a select and ultimate table with uncertainty attached. The jump from year 2 to year 3 is the end of the select period. The persistency interval inherits the light early lapses from step 6. These intervals reflect uncertainty in the parameters only. For a block of new policies, also simulate the binomial variation in deaths and lapses.
+The jump from year 2 to year 3 marks the end of the select period. Low early lapses raise projected persistency after 10 years to 60.1%, compared with 58.9% using the true rates from the simulation.
 
-## 8. Check the model against cells
+These intervals reflect uncertainty in the parameters only. To predict actual counts for a new block, also simulate the binomial variation in deaths and lapses.
 
-A/E by cell remains a useful diagnostic. For each band, `predictive_check` compares actual deaths with the counts the fitted model predicts. For each posterior draw it computes expected deaths in the band, then draws a Poisson count, so the range includes both parameter uncertainty and random variation. The example file defines it, along with the bands `duration` and `age_band`:
+## Checking the fit by policy year and age
+
+A model can fit total deaths well and still miss a pattern by duration or age. For each band and posterior draw, `predictive_check` computes expected deaths on the observed exposure, then draws a Poisson count. The predictive range includes both parameter uncertainty and random variation in deaths.
 
 ```julia
 function predictive_check(rng, band, label, deaths, draws)
@@ -257,6 +268,8 @@ function predictive_check(rng, band, label, deaths, draws)
     )
 end
 ```
+
+The example file groups rows by policy year with `duration` and by attained age at the midpoint of the row with `age_band`.
 
 ```julia
 rng = Xoshiro(5)
@@ -294,14 +307,12 @@ end
 | Attained age 55–64 | 282 | 271.5 | 239–305 |
 | Attained age 65+ | 719 | 725.9 | 668–784 |
 
-Every band falls within its predictive range. A band outside its range points to a missing term, such as a longer select period or a different age shape. Add the term to the hazard and refit. You need not adjust the cell.
+Every count falls within its predictive range. A pattern of discrepancies could suggest a longer select period or a different mortality curve by age. Try revising the hazard and refitting the study.
 
-## When to use this approach
+Cells with few deaths draw on experience at other ages and durations through the shared hazards. Before extrapolating beyond the observed ages and durations, check the assumptions against the cells. We've assumed Gompertz mortality within and across rows, a two-year select period and independence of mortality and lapse.
 
-- **It uses all the data at once.** Thin cells borrow strength through the shape of the hazard, and the posterior quantifies what remains uncertain.
-- **The assumptions are explicit.** Gompertz ageing, a two-year select period and independent lapse are choices you can test and revise. A cell study makes similar choices implicitly when it graduates or blends rates.
-- **It projects directly.** The same functions give a table, a projection or a cash-flow model input.
-- **Mind the assumptions.** Mortality follows the Gompertz shape within and between rows, and lapses are independent of mortality. Check the shape against cells before relying on extrapolation beyond the observed ages and durations.
-- **Scale.** Likelihood cost is linear in rows. A gradient over two tables of two million rows each takes about 61 ms, so the same fit at that size would take roughly an hour. If the hazard depends only on discrete covariates, rows with identical covariates can be summed first without changing the likelihood.
+## Running the study on a larger census
 
-The automated checks in `examples/turing/checks.jl` confirm that the likelihood is a proper probability distribution, that its gradient matches a hand-derived one and that splitting rows does not change it. To run the fit as a script, use `julia --threads=4 --project=examples/turing examples/turing/inception.jl`.
+The time to evaluate the likelihood grows in proportion to the number of rows. Its gradient measures how the log likelihood changes with each parameter. Computing the gradient took 3.7 ms for both tables of 125,063 rows and about 61 ms for two tables of two million rows each. At that size the fit would take roughly an hour. If hazards depend only on discrete characteristics, you can total the experience for each distinct combination first without changing the likelihood.
+
+From the repository root, `julia --threads=4 --project=examples/turing examples/turing/inception.jl` runs the fit. The tests in `examples/turing/checks.jl` verify that the exit and survival probabilities sum to 1, the gradient agrees with a hand calculation and splitting rows preserves the likelihood.

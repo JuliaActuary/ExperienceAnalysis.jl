@@ -1,21 +1,12 @@
 # ExperienceAnalysis.jl
 
-ExperienceAnalysis.jl splits each policy record into dated exposure rows. The exposure of a row is the number of years that count under the study rules. Divide actual events by expected events to get the actual-to-expected ratio (A/E). You can also estimate rates, measure uncertainty or analyze recurring transactions such as withdrawals.
+Suppose you're studying mortality by policy year. A policy was issued on July 1, 2022, and the insured died on March 15, 2024. If your study starts in 2023, how much exposure goes into each policy year?
 
-## Start here
-
-| If you want to… | Follow this guide |
-|:---|:---|
-| Calculate a mortality A/E and check every row | [Basic tutorial](basic.md) |
-| Estimate an intensity and an A/E multiplier with credible intervals | [Bayesian tutorial](bayesian.md) |
-| Choose how deaths fall within a year and use a mortality table | [Choose how deaths fall within a year](within_year.md) |
-| Share information across groups and summarize posterior draws | [Partial pooling with Turing](turing.md) |
-| Fit mortality and lapse hazards from issue and project a new policy | [Model each policy from issue](inception.md) |
-| Update code written for 2.x | [Migration guide](migration.md) |
+ExperienceAnalysis.jl splits the policy record into periods and calculates the exposure for each one. You can compare actual and expected deaths, estimate rates or use the experience to fit a model. The same approach works for lapses and other decrements.
 
 ## Set up Julia
 
-The examples use ExperienceAnalysis 3 and Julia 1.10 or later. A temporary environment keeps the tutorial separate from your other projects.
+The examples use ExperienceAnalysis 3 with Julia 1.10 or later. To try them in a temporary environment, run the following at the Julia prompt. This keeps the packages you add here separate from your other projects.
 
 ```julia
 using Pkg
@@ -23,17 +14,13 @@ Pkg.activate(; temp = true)
 Pkg.add(["DataFrames", "ExperienceAnalysis"])
 ```
 
-The tutorials use DataFrames.jl for the census and to show results as tables. The package itself accepts any Tables.jl source. [Choose how deaths fall within a year](within_year.md) also uses MortalityTables.jl. The optional [Turing tutorial](turing.md) and [model from issue](inception.md) share their own project, which needs Julia 1.11 or later.
+Look for version 3 of ExperienceAnalysis in the installation output. If you're updating an existing study, see [Migrating from 2.x](migration.md).
+
+We use DataFrames.jl to display the results. Your census can be a DataFrame, a vector of named tuples or any other Tables.jl source.
 
 ## How a study works
 
-A study has three steps:
-
-1. Define the study with `Study`. It sets where a new row starts, what you observe and which dates you observe.
-2. Split each policy into exposure rows. `exposure_table` takes a census, a table of policies. `exposure` takes one policy.
-3. Add up the rows with `experience_summary`, or use them in a likelihood.
-
-Start with a census, with one row per policy:
+We'll follow that policy and one other through 2023 and 2024. Our census gives the annual probability of death, `q`, for each policy.
 
 ```@example overview
 using Dates, DataFrames, ExperienceAnalysis
@@ -47,7 +34,9 @@ census = DataFrame(
 )
 ```
 
-Define the study:
+We start counting exposure on January 1, 2023, but we still need the original issue date of policy 1 to tell us when its second policy year begins. Policy 2 stays in force throughout the study, so its end date is `missing`.
+
+In `Study`, we use `Anniversary(Year(1))` to start a new period on each policy anniversary. With `AnnualProbability()` we can supply an annual probability even when we observe only part of a year.
 
 ```@example overview
 study = Study(
@@ -59,7 +48,9 @@ study = Study(
 nothing # hide
 ```
 
-Split the policies into exposure rows. `event` says which policies ended in the event you count. `expected` names the column of annual probabilities:
+Both `study_start` and `study_end` count as days in the study. If a policy has a `missing` end date, you need to specify `study_end`.
+
+`exposure_table` takes each policy in the census and returns one row per exposure period. We tell it how to recognize a death with the function `is_death`. In `expected = :q`, the colon tells Julia we're naming the `q` column.
 
 ```@example overview
 is_death(policy) = policy.status == :death
@@ -76,56 +67,23 @@ select(
 )
 ```
 
-Policy 1 was issued before the study, so its first row starts on the study start date. The insured died on March 15, 2024. `AnnualProbability()` counts exposure through the end of that policy year, June 30, 2024. Policy 2 is still in force, so its last row ends at the study end.
+The first two rows belong to policy 1. We get just under half a year of exposure in policy year 1, from January through June of 2023. Policy year 2 begins on July 1 and includes the death, so only the second row has `actual = 1`.
 
-Add up the rows to compare actual with expected deaths. `ae` is the ratio:
+Why does `until` say July 1 when the insured died on March 15? We're measuring whether the insured died during the policy year, so we count the full year through June 30, 2024. Each row includes `from` and ends the day before `until`. For policy 2, we count two full years through December 31, 2024.
+
+We can now compare the one death with the sum of the expected deaths for all four periods.
 
 ```@example overview
 DataFrame(experience_summary(rows))
 ```
 
-### Exposure rows
+The last two columns differ only in the denominator. For the observed `rate` we divide the number of deaths by years of exposure. For the actual-to-expected ratio (A/E, shown as `ae`) we divide by expected deaths. The [basic mortality study](basic.md) works through the arithmetic by count and by amount.
 
-Each row is one interval of one policy. `exposure` returns these fields:
+## Schedules
 
-| Field | Meaning |
-|:---|:---|
-| `from`, `until` | Start and end of the interval. `from` is in the interval and `until` is not. |
-| `policy_year` | Policy year on the `from` date, counted from 1 |
-| `exposure` | Years of exposure. Under a probability model, a death counts through the end of its row, so this can be more than the time at risk. |
-| `actual` | 1 if the target event happened in the interval, otherwise 0 |
-| `model` | The observation model |
+Now suppose we want to see whether lapses increased after a premium change on April 1, 2024. For a policy issued July 1, 2023, the first policy year includes time both before and after the increase.
 
-`exposure_table` also keeps every census column on each row. With `expected`, it adds the expected number of events for the row.
-
-`exposure_table` reads the target event from the column `event`, unless you name another column or pass a function. With `exposure`, pass `event = true` if the policy ended in the target event. Without it, the exit counts as any other exit, such as a lapse.
-
-### Study
-
-`Study(schedule, model; ...)` holds every choice that defines the study.
-
-| Argument | Meaning | Default |
-|:---|:---|:---|
-| `schedule` | Dates where a new row starts. See [Schedules](#Schedules). | Required |
-| `model` | `AnnualProbability()`, `IntervalProbability()` or `EventIntensity()`. See [Choose what you observe](#Choose-what-you-observe). | Required |
-| `study_start`, `study_end` | First and last observed day. Both days are included. | No limit |
-| `left_partials`, `right_partials` | Keep intervals that the study start or end cuts short | `true` |
-| `daycount` | How to count the days in a row as years. See [Count days as years](intervals.md#Count-days-as-years). | `ActualActualPolicy()`: actual days in each policy year |
-
-A policy issued before `study_start` enters the study on that date. Its `policy_year` still counts from issue. Time before the study start is not exposure. See [Study dates](intervals.md#Study-dates). Policies that are still in force need a finite `study_end`.
-
-### Schedules
-
-A schedule sets the dates where a new row starts. Each row gets one rate, so start a new row wherever the rate can change.
-
-| Schedule | A new row starts on | Use it when the rate depends on |
-|:---|:---|:---|
-| `Anniversary(Year(1))` | Each policy anniversary | Policy year |
-| `Calendar(Year(1))` | Each January 1 | Calendar year |
-| `Cutpoints(dates)` | Each date in `dates` | A change on a known date |
-| `Split(a, b, ...)` | Every date from `a`, `b` and the rest | More than one of these |
-
-Here is one policy under each schedule. It was issued on July 1, 2023 and is still in force when the study ends on December 31, 2024. The insurer raised premiums on April 1, 2024, which may change the lapse rate.
+We can separate the two periods with `Cutpoints`. If we also report lapses by calendar year, we need a break on January 1. `Split` combines those dates with the anniversaries.
 
 ```@example overview
 issue = Date(2023, 7, 1)
@@ -137,7 +95,7 @@ all_three = Split(anniversaries, calendar_years, premium_increase)
 nothing # hide
 ```
 
-The policy has not ended, so its end date is `missing`:
+To see what each schedule does, we'll use `exposure` for just this policy. We can pass the dates directly, using `missing` for the end date because the policy is still in force on December 31, 2024.
 
 ```@example overview
 function policy_rows(schedule)
@@ -161,7 +119,7 @@ schedule_figure( # hide
      Date(2024, 7, 1) => "anniversary", Date(2025) => "study end"]) # hide
 ```
 
-With `all_three`, every row has one policy year, one calendar year and one premium level:
+In this example the first row always starts at issue. On the last line of the figure, January 1 starts a new calendar year, April 1 brings the premium increase and July 1 starts the second policy year. Each row now has a single calendar year, policy year and premium level.
 
 ```@example overview
 @assert getproperty.(policy_rows(anniversaries), :from) == [issue, Date(2024, 7, 1)] # hide
@@ -171,23 +129,13 @@ With `all_three`, every row has one policy year, one calendar year and one premi
 select(DataFrame(policy_rows(all_three)), :from, :until, :policy_year)
 ```
 
-The first row starts on the issue date, or on the study start if that is later. It does not wait for the first date in the schedule.
+A row's `policy_year` is its policy year on the `from` date. A calendar year can span an anniversary, so include `Anniversary(Year(1))` if you need to distinguish policy years. As a rule, start a new row wherever the rate you supply can change. For example, you might use `Anniversary(Month(1))` to study lapses month by month around the end of a level premium term, or `Calendar(Quarter(1))` for quarterly reports.
 
-Use other periods for shorter or longer rows. These are common choices:
+By default we keep the part of each interval inside the [study dates](intervals.md#Study-dates). `left_partials = false` drops an interval cut short by `study_start`. `right_partials = false` drops intervals scheduled to end after `study_end`, even for earlier deaths and lapses. The default [day count](intervals.md#Count-days-as-years), `ActualActualPolicy()`, measures each part as a fraction of its policy year.
 
-| To study | Use |
-|:---|:---|
-| Mortality by policy year | `Anniversary(Year(1))` |
-| Mortality by policy year, with rates that improve each January 1 | `Split(Anniversary(Year(1)), Calendar(Year(1)))` |
-| Lapses month by month around the end of a level premium term | `Anniversary(Month(1))` |
-| Events in each calendar quarter for a report | `Calendar(Quarter(1))` |
-| Lapses by policy year, before and after the premium increase | `Split(Anniversary(Year(1)), Cutpoints([Date(2024, 4, 1)]))` |
+## Choose what you observe
 
-[Exposure conventions](intervals.md) gives the details: leap years, month ends, rows that cross an anniversary and rows cut short by the study dates.
-
-### Choose what you observe
-
-Suppose a policy starts on January 1 and the insured dies on March 31. A probability model records whether the death occurred in the policy year. An intensity model also uses the time until death. The choice changes the exposure and the likelihood.
+Consider a policy issued January 1, 2025, with a death on March 31. If we're counting deaths during the first policy year, we have an answer for the whole year. If we're measuring time at risk, we have 90 days.
 
 ```@example overview
 function death_row(model)
@@ -204,19 +152,25 @@ timed = death_row(EventIntensity())
 select(DataFrame([binary, timed]), :model, :from, :until, :exposure, :actual)
 ```
 
-| Question | Model | Input for `expected` | Exposure for this death |
-|:---|:---|:---|:---|
-| Did death occur during the interval? | `AnnualProbability()` | Annual probability `q` | One year |
-| The same, with your own assumption about when deaths occur in the year | `IntervalProbability()` | Probability `p` for the row | One year |
-| How long was the policy at risk? | `EventIntensity()` | Intensity `m` per year | 90 days |
+!!! warning "How to count a death"
+    For one policy, `exposure` assumes `event = false`. If you leave out `event = true` for this death, you'll get zero deaths and exposure will stop on March 31, even with `AnnualProbability()`.
 
-An intensity is a rate per year of exposure. It is also called the force of mortality, or the hazard. If you have an annual probability `q` below 1, the intensity for a constant force is `-log1p(-q)`.
+    For a census, `exposure_table` looks for a column named `event` by default. If your census records the reason for termination in `status`, pass a function such as `is_death` above. Use `event = nothing` only when you intend to count no terminating events.
 
-All three stop at study end. A competing exit, such as a lapse in a mortality study, stops on its recorded day. `transaction_summary` requires `EventIntensity()` rows, so that withdrawals after an exit cannot match continued exposure.
+The model determines what to supply for `expected`. Both probability models count through the end of the interval containing the death. In a mortality study all three stop exposure on the day of lapse and never count past study end.
 
-## Find details
+| Model | What you supply | Exposure for the March 31 death |
+|:---|:---|:---|
+| `AnnualProbability()` | Annual probability `q`. The package assumes a constant force of mortality within each row. | One year |
+| `IntervalProbability()` | Probability `p` of death during the row, given survival to its start. You choose [how deaths fall within a year](within_year.md). | One year |
+| `EventIntensity()` | Annual intensity `m`, also called the force of mortality or hazard. | 90 days |
 
-- [Exposure conventions](intervals.md) covers calendar and anniversary schedules, custom cut dates, partial intervals and combining batches.
-- [Statistical assumptions](statistics.md) covers the expected-event formulas, count intervals and credibility.
-- The [API reference](api.md) lists signatures, keywords and return values.
-- [Design and internals](design.md) explains why the package is built this way and how to extend it. Read it before you change the code.
+For a constant force and an annual probability `q` below 1, the corresponding intensity is `-log1p(-q)`. See [Statistical assumptions](statistics.md) for the expected deaths under each model, confidence limits and credibility.
+
+For recurring transactions such as [withdrawals](basic.md#Withdrawals), `transaction_summary` requires `EventIntensity()` rows. That way a withdrawal on the day of death can still match the policy, while one the following day will fall outside the exposure period.
+
+## Further examples
+
+The [Bayesian mortality study](bayesian.md) starts with four deaths and estimates a mortality intensity and a multiplier on expected deaths. [Partial pooling with Turing](turing.md) uses the same lives to estimate how much two groups can learn from one another. In [Model each policy from issue](inception.md), we fit mortality and lapse rates together and project a new policy. The two Turing examples share a separate project that uses Julia 1.11 or later.
+
+[Exposure conventions](intervals.md) has examples for leap years, month ends and combining batches. The [API reference](api.md) lists the arguments and results for each function. [Design and internals](design.md) explains the implementation and how to extend it.

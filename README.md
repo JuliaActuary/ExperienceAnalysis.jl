@@ -5,18 +5,20 @@
 [![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://docs.juliaactuary.org/ExperienceAnalysis/stable/)
 [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://docs.juliaactuary.org/ExperienceAnalysis/dev/)
 
-Turn policy records into exposure rows, then compare the events that happened with the events you expected (A/E). The same rows work for credibility, Bayesian models and recurring transactions such as withdrawals. The input can be a vector of named tuples, a DataFrame or any other Tables.jl source.
+ExperienceAnalysis.jl calculates exposure from policy records. You can use it to compare actual and expected deaths or lapses by count or by amount, estimate rates and study recurring transactions such as withdrawals.
 
 ## Quickstart
 
-Install the package. Version 3 needs Julia 1.10 or later.
+To follow along, use Julia 1.10 or later and install DataFrames and ExperienceAnalysis at the Julia prompt.
 
 ```julia
 using Pkg
 Pkg.add(["DataFrames", "ExperienceAnalysis"])
 ```
 
-This study counts deaths in 2025 for three policies on older lives. Start with one row per policy:
+Check the installation output for version 3 of ExperienceAnalysis. If you're updating a study written for 2.x, see the [migration guide](docs/src/migration.md).
+
+We'll compare actual and expected deaths in 2025 for three policies on older lives. Each policy has a face amount (`face`) and an assumed annual probability of death (`q`). Policy 3 is still in force, so its end date is `missing`.
 
 ```julia
 using Dates, DataFrames, ExperienceAnalysis
@@ -31,7 +33,7 @@ census = DataFrame(
 )
 ```
 
-Define the study. It starts a new row on each policy anniversary and observes calendar year 2025:
+Our study covers a calendar year, but we want to report the results by policy year. So we'll split the experience at each anniversary. With `AnnualProbability()`, the package converts each annual `q` to a probability for the part of the policy year we observe.
 
 ```julia
 study = Study(
@@ -42,7 +44,7 @@ study = Study(
 )
 ```
 
-Split each policy into exposure rows, then compare actual with expected deaths:
+Only the first policy ended in death. The function `is_death` tells `exposure_table` which exit to count, and `expected = :q` tells it where to find the assumptions.
 
 ```julia
 is_death(policy) = policy.status == :death
@@ -55,7 +57,7 @@ DataFrame(experience_summary(rows))
 |---:|---:|---:|---:|---:|---:|
 | 1 | 2.748 | 1.0 | 0.402 | 0.364 | 2.486 |
 
-One death against 0.402 expected gives an A/E of 2.49. `DataFrame(rows)` shows the rows behind it. There are four rows, because policy 3 has an anniversary during the study:
+We had one death and expected 0.402, for an actual-to-expected ratio (A/E) of 2.49. To check the calculation, enter `DataFrame(rows)` at the Julia prompt. Here are the relevant columns, rounded for display.
 
 | Policy | `from` | `until` | `policy_year` | `exposure` | `actual` | `expected` |
 |---|---|---|---:|---:|---:|---:|
@@ -64,41 +66,29 @@ One death against 0.402 expected gives an A/E of 2.49. `DataFrame(rows)` shows t
 | 3 | 2025-01-01 | 2025-07-01 | 2 | 0.496 | 0 | 0.105 |
 | 3 | 2025-07-01 | 2026-01-01 | 3 | 0.504 | 0 | 0.106 |
 
-Each row starts on `from` and ends the day before `until`. The death counts as a full year of exposure, because `AnnualProbability()` asks whether a death happened in the row. To count time only up to the death, use `EventIntensity()` with an annual intensity. [Choose what you observe](docs/src/index.md#choose-what-you-observe) explains the choice.
+We get four rows for three policies because policy 3 has an anniversary on July 1. That day belongs to policy year 3. Each row includes `from` and ends the day before `until`.
 
-## Common tasks
+Why do the last two entries in `expected` add up to more than the annual `q` of 0.20? The 0.106 is the probability of death in the second period *given survival to July 1*. We include it because the policy was still in force on that date. See [What survives a split?](docs/src/intervals.md#what-survives-a-split) for the arithmetic.
 
-`rows` and `study` are from the quickstart. `batch1`, `batch2`, `at_risk_rows` and `withdrawals` stand for your own data.
+Policy 1 gets a full year of exposure because we're counting deaths during 2025. For policy 2, observation ended at the September lapse after 0.748 years. To count time through the day of death, use `EventIntensity()` with annual intensities. The [overview](docs/src/index.md#choose-what-you-observe) compares the two calculations.
 
-| Task | Call |
-|---|---|
-| Measure A/E by amount | `experience_summary(rows; weight = :face)` |
-| Group by policy year | `experience_summary(rows; by = :policy_year)` |
-| Add confidence limits and credibility | `experience_summary(rows; confidence = 0.95, credibility = LimitedFluctuation())` |
-| Split on policy anniversaries and January 1 | `Split(Anniversary(Year(1)), Calendar(Year(1)))` as the schedule |
-| Count time up to the death | `EventIntensity()` as the model, with annual intensities in `expected` |
-| Choose how deaths fall within a year | `IntervalProbability()` as the model, [with MortalityTables.jl](docs/src/within_year.md) |
-| Count exposure in 365-day years | `Study(schedule, model; daycount = Actual365Fixed())` |
-| Build the rows for one policy | `exposure(study, Date(2024, 1, 1), Date(2025, 3, 31); event = true)` |
-| Evaluate a likelihood for your own model | `study_loglikelihood(r -> 1.2 * r.q, rows)` |
-| Update a Gamma prior | `gamma_posterior(rows; shape = 2, rate = 50)`, with rows from `EventIntensity()` |
-| Combine batches | `experience_totals(batch1) + experience_totals(batch2)` |
-| Analyze withdrawals | `transaction_summary(at_risk_rows, withdrawals)` |
+## Working with the results
 
-## Tutorials
+These calls use the `rows` we just calculated.
 
-The tutorials use small datasets that you can check by hand. The [overview](docs/src/index.md) explains the parts of a study.
+| Calculation | Julia |
+|:---|:---|
+| A/E by face amount | `experience_summary(rows; weight = :face)` |
+| A/E for each policy year | `experience_summary(rows; by = :policy_year)` |
+| Confidence limits and limited fluctuation credibility by count | `experience_summary(rows; confidence = 0.95, credibility = LimitedFluctuation())` |
+| Log likelihood if each annual probability were 1.2 times as high | `study_loglikelihood(r -> 1.2 * r.q, rows)` |
 
-1. [Basic mortality study](docs/src/basic.md) walks through a death, a lapse and an open policy. Reconcile A/E by count and amount, group by duration and match withdrawals.
-2. [Bayesian mortality study](docs/src/bayesian.md) estimates an intensity, predicts a one-year probability and fits a multiplier on expected claims without a sampler.
-3. [Choose how deaths fall within a year](docs/src/within_year.md) uses a mortality table and compares uniform deaths, a constant force and Balducci.
-4. [Partial pooling with Turing](docs/src/turing.md) compares a sampled estimate with the exact posterior and estimates annual probabilities for two groups.
-5. [Model each policy from issue](docs/src/inception.md) fits mortality and lapse hazards by attained age and policy year in one Bayesian model, then projects a new policy with credible intervals.
+The [basic mortality study](docs/src/basic.md) works through the arithmetic and shows how to match withdrawals to the time each policy was in force. You can use a DataFrame, a vector of named tuples or any other Tables.jl source for your census.
 
-## More details
+## Documentation
 
-- [Exposure conventions](docs/src/intervals.md): schedules, study dates, partial years and day counts.
-- [Statistical assumptions](docs/src/statistics.md): expected events, confidence limits and credibility.
-- [Migration guide](docs/src/migration.md): how to update code written for 2.x.
-- [Design and internals](docs/src/design.md): why the package is built this way and how to extend it.
-- [Simulation test](test/experience_machine.jl): compares actual with expected events over a leap cycle.
+- See the [overview](docs/src/index.md) for help choosing a schedule and an observation model, and [exposure conventions](docs/src/intervals.md) for partial years, day counts and combining batches.
+- [Choose how deaths fall within a year](docs/src/within_year.md) compares uniform deaths, constant force and Balducci using MortalityTables.jl. See [statistical assumptions](docs/src/statistics.md) for the formulas behind expected deaths, confidence limits and credibility.
+- The [Bayesian mortality study](docs/src/bayesian.md) estimates an intensity and an A/E multiplier. [Partial pooling with Turing](docs/src/turing.md) extends the example to two groups. [Model each policy from issue](docs/src/inception.md) fits mortality and lapse rates together and projects a new policy.
+
+See the [API reference](docs/src/api.md) for individual functions. [Design and internals](docs/src/design.md) explains how the package works, and the [simulation test](test/experience_machine.jl) compares actual and expected events over a leap cycle.

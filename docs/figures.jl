@@ -23,6 +23,43 @@ html.theme--catppuccin-macchiato .ea-fig,html.theme--catppuccin-mocha .ea-fig{--
 f1(x) = string(round(x; digits=1))
 days(a, b) = Dates.value(b - a)
 
+"""How a premium increase can change the mix of lives that renew."""
+function lapse_figure()
+    return HTML(FIGURE_STYLE * """
+        <svg class="ea-fig" viewBox="0 0 720 64" role="img"
+             aria-labelledby="ea-lapse-title">
+          <title id="ea-lapse-title">
+            Premium and health affect lapse. Health also affects death.
+          </title>
+          <defs>
+            <marker id="ea-lapse-arrow" viewBox="0 0 8 8" refX="7" refY="4"
+                    markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0 0L8 4L0 8z" fill="var(--ink2)"/>
+            </marker>
+          </defs>
+          <g fill="var(--band)" stroke="var(--axis)">
+            <rect x="8" y="10" width="140" height="44" rx="4"/>
+            <rect x="196" y="10" width="140" height="44" rx="4"
+                  stroke="var(--s1)" stroke-width="2"/>
+            <rect x="384" y="10" width="140" height="44" rx="4"/>
+            <rect x="572" y="10" width="140" height="44" rx="4"/>
+          </g>
+          <g stroke="var(--ink2)" stroke-width="1.5"
+             marker-end="url(#ea-lapse-arrow)">
+            <path d="M148 32H193"/>
+            <path d="M384 32H339"/>
+            <path d="M524 32H569"/>
+          </g>
+          <g class="m" font-size="15" font-weight="600">
+            <text x="78" y="37">Premium</text>
+            <text x="266" y="37">Lapse</text>
+            <text x="454" y="37">Health</text>
+            <text x="642" y="37">Death</text>
+          </g>
+        </svg>
+        """)
+end
+
 """
 Timeline of one life's rows near the study end: the rows both rules share in
 gray, then the death year as this package and as the SOA and ILEC expose it.

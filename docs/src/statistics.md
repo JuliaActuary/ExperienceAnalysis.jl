@@ -1,5 +1,17 @@
 # Statistical assumptions
 
+## What do you want to estimate?
+
+Suppose mortality rose after the level premium term ended. Before you choose a method, decide whose mortality you want to measure and what you'll use the answer for.
+
+**How did this block compare with the table?** Divide deaths by [expected deaths](#Expected-events) on the same exposure. The [basic mortality study](basic.md) shows how to get both counts from `experience_summary`. For a comparison by amount, weight both sides by the benefit.
+
+**What was mortality among lives still in force?** With `EventIntensity()`, count deaths and time at risk through death, lapse or study end. The package gives you deaths per year at risk. You can measure that rate even when [lapse depends on health](#When-lapse-depends-on-health). To use it for renewals next year, consider how the mix of lives might change.
+
+**What would mortality have been if nobody had lapsed?** A policy record usually tells us nothing about deaths after lapse. You need a model for those missing outcomes. The [projection from issue](inception.md#A-new-policy-issued-at-age-45) calculates death probabilities without lapses by assuming mortality and lapse are independent given the characteristics in the model.
+
+**How many death claims might we pay next year?** Start with the lives in force and project who will remain covered. For a range of possible counts, allow for uncertainty in the rates and for chance variation even at fixed rates. The [Turing example](turing.md#Annual-probabilities-and-death-counts) simulates counts for a fixed group. For your own forecast, adapt it to your block's renewal and lapse assumptions.
+
 ## Expected events
 
 Supply a rate in the `expected` argument of `exposure_table`. The `expected` column it returns gives the expected number of events for each row. Don't multiply that column by exposure again.
@@ -57,7 +69,76 @@ select(DataFrame(deaths), :model, :until, :exposure, :actual, :expected)
 
 - Split rows wherever the rate changes under `AnnualProbability()` or `EventIntensity()`. Both assume a constant force within each row. For uniform deaths or another assumption, supply `p` to `IntervalProbability()` as in [Choose how deaths fall within a year](within_year.md).
 - The observed `rate` is `actual` divided by `exposure`. With partial years it can differ from the fitted annual probability.
-- When deaths and lapses compete, a probability model counts time after death during which the policy might have lapsed. Expected deaths and the likelihood are then approximate. Use `EventIntensity()` if you have exit dates. Include any risk factors common to lapse and mortality.
+- When deaths and lapses compete, a probability model counts time after death during which the policy might have lapsed. Expected deaths and the likelihood are then approximate. Use `EventIntensity()` if you have exit dates. See [When lapse depends on health](#When-lapse-depends-on-health) for how the mix of lives can change.
+
+## When lapse depends on health
+
+Suppose the premium jumps at the end of a level premium term. Healthier lives can find cheaper coverage elsewhere and are more likely to leave. Why might mortality rise among those who stay, even though the increase changed no one's health?
+
+```@setup renewal
+using ExperienceAnalysis
+include(pkgdir(ExperienceAnalysis, "docs", "figures.jl"))
+```
+
+```@example renewal
+lapse_figure() # hide
+```
+
+The arrows show our assumptions. Premium and health affect lapse. Health also affects mortality. A lapse ends our observation of a life. Neither lapsing nor paying the higher premium changes that person's chance of dying. But when we restrict the study to lives that renew, we also select on health.
+
+We'll compare the years just before and after renewal. The figures are made up. For simplicity we record deaths on the last day of each year and lapses at renewal. Each life in force at the start contributes a full year.
+
+```@example renewal
+using DataFrames, ExperienceAnalysis
+
+book = DataFrame(
+    health = ["Better", "Poorer"],
+    lives = [1_000, 1_000],
+    deaths = [10, 30],
+    lapses = [790, 170],
+)
+book.renewed = book.lives .- book.deaths .- book.lapses
+book.lapse_rate = book.lapses ./ (book.lives .- book.deaths)
+@assert book.renewed == [200, 800] && sum(book.renewed) == 1_000 # hide
+@assert book.lapse_rate[1] > book.lapse_rate[2] # hide
+book
+```
+
+We assume constant mortality intensities of 0.01 and 0.03 per year and choose counts so the observed rates match them exactly. The table uses 0.02 per year for everyone. We can pass these group totals directly to `experience_summary`.
+
+```@example renewal
+cells = DataFrame(
+    period = ["Before", "Before", "After", "After"],
+    health = vcat(book.health, book.health),
+    exposure = vcat(book.lives, book.renewed),
+    actual = vcat(book.deaths, [2, 24]),
+)
+cells.expected = 0.02 .* cells.exposure
+
+block = DataFrame(experience_summary(cells; by = :period))
+@assert block.exposure == [2_000, 1_000] # hide
+@assert block.actual == [40, 26] && block.expected == [40, 20] # hide
+@assert block.ae ≈ [1.00, 1.30] # hide
+block
+```
+
+A/E rose from 1.00 (40 deaths against 40 expected) to 1.30 (26 against 20). Now compare each group with the same table.
+
+```@example renewal
+groups = DataFrame(experience_summary(cells; by = (:health, :period)))
+sort!(groups, :health)
+@assert groups.expected ≈ [20, 4, 20, 16] # hide
+@assert groups.expected ≈ 0.02 .* groups.exposure # hide
+@assert groups.rate ≈ [0.01, 0.01, 0.03, 0.03] # hide
+@assert groups.ae ≈ [0.50, 0.50, 1.50, 1.50] # hide
+groups
+```
+
+Neither group's A/E changed. Healthier lives lapsed more often, so 800 of the 1,000 renewals were lives in poorer health. The higher A/E correctly describes the remaining block and can help us project it. It can't tell us what the premium did to mortality or what mortality would have been without lapses.
+
+If you recorded health before renewal, include it in both the lapse and mortality models. To project without lapses, apply each group's mortality rate to all its survivors at renewal. This assumes that within each group those who left had the same underlying mortality as those who stayed and that coverage itself has no effect. If nobody in a group renews, you'll need another source for its rate.
+
+Without health information, the policy records alone can't separate a change in the mix from a change in mortality within groups. Show how your projection varies under different assumptions about those who left.
 
 ## Confidence intervals
 
@@ -69,12 +150,20 @@ The calculation holds both denominators fixed and ignores uncertainty in the exp
 
 Credibility `Z` tells you how much weight to give the observed rate. `experience_summary` reports `Z * observed_rate + (1 - Z) * expected_rate` as `adjusted_rate`. The expected rate is total expected events divided by exposure. Without expectations, `adjusted_rate` is `missing`.
 
-- `LimitedFluctuation()` applies to unweighted Poisson counts. Divide the observed count by the full-credibility threshold, take the square root and cap it at one. A two-sided 90% normal level and 5% relative tolerance give about 1,082 events for full credibility. See the SOA's [Credibility Methods Applied to Life, Health, and Pensions](https://www.soa.org/globalassets/assets/files/resources/tables-calcs-tools/credibility-methods-life-health-pensions.pdf).
-- `BuhlmannStraub(k)` gives `Z = w / (w + k)` for exposure `w`. Estimate `k`, the ratio of expected process variance to variance of hypothetical means, for your population and weighting convention. Use the same units as exposure. See the [actuar credibility models](https://mirror.uned.ac.cr/cran/web/packages/actuar/refman/actuar.html).
+**Limited fluctuation.** How many events do we need for a given precision? For an unweighted Poisson count, `LimitedFluctuation()` uses the convention of a 90% chance that the count falls within 5% of its mean. The two-sided normal approximation gives about 1,082 events for full credibility. Divide the observed count by that threshold, take the square root and cap it at one.
+
+Use this convention when a standard or reviewer calls for it. The threshold reflects the chosen precision and says nothing about how much underlying rates differ among lives or blocks. See the SOA's [Credibility Methods Applied to Life, Health, and Pensions](https://www.soa.org/globalassets/assets/files/resources/tables-calcs-tools/credibility-methods-life-health-pensions.pdf).
+
+**Bühlmann–Straub.** How much of the difference between comparable blocks might be due to chance? If you can estimate the variation within and between blocks, use `BuhlmannStraub(k)`. It gives `Z = w / (w + k)` for exposure `w`. Estimate `k`, the ratio of expected process variance to variance of hypothetical means, for your population and weighting convention. Use the same units as exposure. See the [actuar credibility models](https://mirror.uned.ac.cr/cran/web/packages/actuar/refman/actuar.html).
+
+With a common mean as the expected rate, this is partial pooling. Less exposure gives the mean more weight. Here you supply `k`. In [Partial pooling with Turing](turing.md#How-the-groups-share-experience), we estimate the spread between groups along with their rates.
 
 At 50% credibility, an observed rate of 0.03 and an expected rate of 0.05 give an adjusted rate of 0.04.
 
 ```@example rates
+standard = LimitedFluctuation(level = 0.90, tolerance = 0.05) # hide
+@assert standard == LimitedFluctuation() # hide
+@assert round(1 / credibility(standard, 1)^2) == 1_082 # hide
 cell = DataFrame(exposure = [100.0], actual = [3], expected = [5.0])
 result = experience_summary(
     cell;
@@ -91,7 +180,7 @@ select(
 
 ## Confidence or credible intervals?
 
-A confidence level describes how often intervals calculated from repeated samples cover the true parameter. A credible interval gives a range with a specified posterior probability given the data, model and prior. See the [Bayesian tutorial](bayesian.md). For a future count, simulate new outcomes as in the [Turing tutorial](turing.md).
+A confidence level describes how often intervals calculated from repeated samples cover the true parameter. A credible interval gives a range with a specified posterior probability given the data, model and prior. See the [Bayesian tutorial](bayesian.md).
 
 ## Events in a partial policy year
 

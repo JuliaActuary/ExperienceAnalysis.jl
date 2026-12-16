@@ -13,37 +13,49 @@ Install the package. Version 3 needs Julia 1.10 or later.
 
 ```julia
 using Pkg
-Pkg.add("ExperienceAnalysis")
+Pkg.add(["DataFrames", "ExperienceAnalysis"])
 ```
 
-This study counts deaths in 2025 for three policies on older lives:
+This study counts deaths in 2025 for three policies on older lives. Start with one row per policy:
 
 ```julia
-using Dates, ExperienceAnalysis
+using Dates, DataFrames, ExperienceAnalysis
 
-# One record per policy. `q` is the annual probability of death you expect.
-census = [
-    (policy_id=1, issue_date=Date(2024, 1, 1), end_date=Date(2025, 3, 31), status=:death,  face=100_000, q=0.10),
-    (policy_id=2, issue_date=Date(2025, 1, 1), end_date=Date(2025, 9, 30), status=:lapse,  face=250_000, q=0.12),
-    (policy_id=3, issue_date=Date(2023, 7, 1), end_date=missing,           status=:active, face=200_000, q=0.20),
-]
-
-# 1. Define the study: a new row on each policy anniversary, annual
-#    probabilities, and the first and last day observed.
-study = Study(Anniversary(Year(1)), AnnualProbability();
-              study_start=Date(2025, 1, 1), study_end=Date(2025, 12, 31))
-
-# 2. Split each policy into exposure rows.
-rows = exposure_table(study, census; event=r -> r.status == :death, expected=:q)
-
-# 3. Compare actual with expected deaths.
-deaths = only(experience_summary(rows))
-deaths.events    # 1
-deaths.expected  # 0.402, rounded
-deaths.ae        # 2.49, rounded
+census = DataFrame(
+    policy_id = [1, 2, 3],
+    issue_date = [Date(2024, 1, 1), Date(2025, 1, 1), Date(2023, 7, 1)],
+    end_date = [Date(2025, 3, 31), Date(2025, 9, 30), missing],
+    status = [:death, :lapse, :active],
+    face = [100_000, 250_000, 200_000],
+    q = [0.10, 0.12, 0.20],  # annual probability of death you expect
+)
 ```
 
-There are four rows, because policy 3 has an anniversary during the study:
+Define the study. It starts a new row on each policy anniversary and observes calendar year 2025:
+
+```julia
+study = Study(
+    Anniversary(Year(1)),
+    AnnualProbability();
+    study_start = Date(2025, 1, 1),
+    study_end = Date(2025, 12, 31),
+)
+```
+
+Split each policy into exposure rows, then compare actual with expected deaths:
+
+```julia
+is_death(policy) = policy.status == :death
+rows = exposure_table(study, census; event = is_death, expected = :q)
+
+DataFrame(experience_summary(rows))
+```
+
+| `events` | `exposure` | `actual` | `expected` | `rate` | `ae` |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 2.748 | 1.0 | 0.402 | 0.364 | 2.486 |
+
+One death against 0.402 expected gives an A/E of 2.49. `DataFrame(rows)` shows the rows behind it. There are four rows, because policy 3 has an anniversary during the study:
 
 | Policy | `from` | `until` | `policy_year` | `exposure` | `actual` | `expected` |
 |---|---|---|---:|---:|---:|---:|
@@ -60,22 +72,22 @@ Each row starts on `from` and ends the day before `until`. The death counts as a
 
 | Task | Call |
 |---|---|
-| Measure A/E by amount | `experience_summary(rows; weight=:face)` |
-| Group by policy year | `experience_summary(rows; by=:policy_year)` |
-| Add confidence limits and credibility | `experience_summary(rows; confidence=0.95, credibility=LimitedFluctuation())` |
+| Measure A/E by amount | `experience_summary(rows; weight = :face)` |
+| Group by policy year | `experience_summary(rows; by = :policy_year)` |
+| Add confidence limits and credibility | `experience_summary(rows; confidence = 0.95, credibility = LimitedFluctuation())` |
 | Split on policy anniversaries and January 1 | `Split(Anniversary(Year(1)), Calendar(Year(1)))` as the schedule |
 | Count time up to the death | `EventIntensity()` as the model, with annual intensities in `expected` |
 | Choose how deaths fall within a year | `IntervalProbability()` as the model, [with MortalityTables.jl](docs/src/within_year.md) |
-| Count exposure in 365-day years | `Study(schedule, model; daycount=Actual365Fixed())` |
-| Build the rows for one policy | `exposure(study, Date(2024, 1, 1), Date(2025, 3, 31); event=true)` |
+| Count exposure in 365-day years | `Study(schedule, model; daycount = Actual365Fixed())` |
+| Build the rows for one policy | `exposure(study, Date(2024, 1, 1), Date(2025, 3, 31); event = true)` |
 | Evaluate a likelihood for your own model | `study_loglikelihood(r -> 1.2 * r.q, rows)` |
-| Update a Gamma prior | `gamma_posterior(rows; shape=2, rate=50)`, with rows from `EventIntensity()` |
+| Update a Gamma prior | `gamma_posterior(rows; shape = 2, rate = 50)`, with rows from `EventIntensity()` |
 | Combine batches | `experience_totals(batch1) + experience_totals(batch2)` |
 | Analyze withdrawals | `transaction_summary(at_risk_rows, withdrawals)` |
 
 ## Tutorials
 
-The tutorials use small datasets and include checks you can run as you go. The [overview](docs/src/index.md) explains the parts of a study.
+The tutorials use small datasets that you can check by hand. The [overview](docs/src/index.md) explains the parts of a study.
 
 1. [Basic mortality study](docs/src/basic.md) walks through a death, a lapse and an open policy. Reconcile A/E by count and amount, group by duration and match withdrawals.
 2. [Bayesian mortality study](docs/src/bayesian.md) estimates an intensity, predicts a one-year probability and fits a multiplier on expected claims without a sampler.

@@ -1,6 +1,6 @@
 # Partial pooling with Turing
 
-**How much should two groups with different amounts of data learn from one another?** First check the sampler against the exact answer from the [Bayesian tutorial](bayesian.md). Then fit annual probabilities with a shared distribution across groups. This second model changes both the observation window and the quantity being estimated.
+**How much should two groups with different amounts of data learn from one another?** First check the sampler against the exact answer from the [Bayesian tutorial](bayesian.md). Then estimate an annual probability for each group. The groups share a prior distribution, so each group's data also inform the other's estimate. This is partial pooling. The second model also uses a shorter observation window.
 
 ## 1. Load the example
 
@@ -18,22 +18,28 @@ At the Julia prompt, load the census and model definitions. Including the file p
 
 ```julia
 include("examples/turing/study.jl")
-@assert length(census) == 100
-@assert sum(r.actual for r in at_risk) == 4
 ```
 
-The file sets up two tables from the same census. Each has one row per person here. In your own study, construct the tables once outside the model. The inputs to `study_loglikelihood` can then change at each draw without repeating the date calculations.
+The file sets up two tables from the same census, `at_risk` and `binary`. Each has one row per person here, 100 in total, with four deaths. In your own study, construct the tables once outside the model. The inputs to `study_loglikelihood` can then change at each draw without repeating the date calculations.
 
 ## 2. Check the sampler against a known answer
 
-The model `common_intensity` places a Gamma prior on the intensity. Turing uses shape and **scale**, so `Gamma(2, 1/50)` corresponds to `shape=2, rate=50` in `gamma_posterior`. Pooling the observations first makes each likelihood evaluation depend on two numbers, four deaths and 98 years at risk.
+The model `common_intensity` places a Gamma prior on the intensity. Turing uses shape and **scale**, so `Gamma(2, 1/50)` corresponds to `shape = 2, rate = 50` in `gamma_posterior`. Adding up the observations first makes each likelihood evaluation depend on two numbers, four deaths and 98 years at risk.
 
 ```julia
 totals = experience_totals(at_risk)
-exact = only(gamma_posterior(totals; shape=2, rate=50))
-draws = sample(Xoshiro(81), common_intensity(totals),
-               NUTS(500, 0.9), MCMCSerial(), 2000, 4)
-(exact_mean=exact.mean, sampled_mean=mean(draws[:m]))
+exact = only(gamma_posterior(totals; shape = 2, rate = 50))
+
+draws = sample(
+    Xoshiro(81),
+    common_intensity(totals),
+    NUTS(500, 0.9),
+    MCMCSerial(),
+    2000,  # draws per chain
+    4,     # chains
+)
+
+exact.mean, mean(draws[:m])
 ```
 
 One run gave 0.04054 analytically and 0.04064 by sampling. Expect some Monte Carlo variation. A large discrepancy is a reason to check the prior parameterization, exposure units and sampling diagnostics before fitting a more complex model.
@@ -43,10 +49,10 @@ One run gave 0.04054 analytically and 0.04064 by sampling. Expect some Monte Car
 Suppose we only know whether each person died by **September 30**. We now model a probability. The example creates `binary` with `AnnualProbability()` and an inclusive study end of September 30, 2024. All 100 lives enter January 1. Four deaths and 96 survivors share the same window of 274 days. No other exits occur.
 
 ```julia
-@assert all(r -> r.until == Date(2024, 10, 1) && r.exposure == 274/366, binary)
-p = 1 - (1 - 0.04)^(274 / 366)
-@assert study_loglikelihood(0.04, binary) ≈ 4 * log(p) + 96 * log1p(-p)
-unpooled = 1 .- (1 .- [2/75, 2/25]).^(366/274)
+t = 274 / 366                  # years observed
+died = [2 / 75, 2 / 25]        # share of each group that died
+
+unpooled = 1 .- (1 .- died) .^ (1 / t)
 ```
 
 For annual probability `q`, the probability over `t` years is `1 - (1 - q)^t`. Inverting this formula gives separate annual estimates of about 3.55% and 10.54%. The shortcut works here because all windows have the same length. Keep individual rows when exposures differ. The common intensity from step 2 answers a different question.
@@ -64,7 +70,7 @@ The file you included defines this model. Read it to see where the package likel
     ll = study_loglikelihood(rows) do row
         annual_q[row.group]
     end
-    Turing.@addlogprob! (; loglikelihood=ll)
+    Turing.@addlogprob! (; loglikelihood = ll)
     return annual_q
 end
 ```
@@ -78,7 +84,16 @@ end
 
 ```julia
 model = pooled_probability(binary, 2)
-chains = sample(Xoshiro(82), model, NUTS(1000, 0.99), MCMCSerial(), 2000, 4)
+
+chains = sample(
+    Xoshiro(82),
+    model,
+    NUTS(1000, 0.99),
+    MCMCSerial(),
+    2000,  # draws per chain
+    4,     # chains
+)
+
 display(Turing.summarystats(chains))
 sum(chains[:numerical_error])
 ```
@@ -103,14 +118,17 @@ Illustrative results from four chains with 2,000 retained draws each are shown b
 
 The smaller group moves further toward the shared center. Both intervals are wide. With only two deaths per group, the apparent difference in annual probabilities is uncertain.
 
-As a final check, simulate counts for another set of groups with the same sizes and follow-up. Each draw uses a new probability from the fitted model and a new binomial count.
+As a final check, simulate new death counts for the same two groups. Each draw uses a new probability from the fitted model and a new binomial count.
 
 ```julia
 rng = Xoshiro(83)
-for (group, n) in enumerate((75, 25))
-    replicated = [rand(rng, Binomial(n, 1 - (1 - q[group])^(274/366)))
-                  for q in vec(probabilities)]
-    println((group=group, observed=2, predicted=quantile(replicated, [0.025, 0.5, 0.975])))
+
+for (group, lives) in enumerate([75, 25])
+    replicated = map(vec(probabilities)) do q
+        p = 1 - (1 - q[group])^t
+        rand(rng, Binomial(lives, p))
+    end
+    println("Group $group: ", quantile(replicated, [0.025, 0.5, 0.975]))
 end
 ```
 

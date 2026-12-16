@@ -84,7 +84,7 @@ end
 """
     experience_totals(rows; weight=nothing)
 
-Reduce a batch to additive totals. Use `+` to pool disjoint batches of the
+Reduce a batch to additive totals. Use `+` to combine disjoint batches of the
 same study in the same units, then call `experience_summary` or, for
 unweighted intensity data, `gamma_posterior`. An empty batch is the identity.
 """
@@ -154,6 +154,10 @@ Undefined ratios and unavailable expectations return `missing`.
 denominator assumption. Use `credibility=LimitedFluctuation()` or
 `credibility=BuhlmannStraub(k)` to blend observed and expected rates.
 Poisson intervals and limited fluctuation require unweighted counts.
+
+Each result has the group columns and `events`, `exposure`, `actual`, `expected`,
+`rate` and `ae`. `confidence` adds `rate_lower`, `rate_upper`, `ae_lower` and
+`ae_upper`. `credibility` adds `credibility` and `adjusted_rate`.
 """
 function experience_summary(rows; by=(), weight=nothing, confidence=nothing,
                             credibility::Union{Nothing,LimitedFluctuation,BuhlmannStraub}=nothing)

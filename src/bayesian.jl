@@ -57,11 +57,12 @@ end
     gamma_posterior(rows; shape, rate, offset=:exposure, by=(), level=0.95)
 
 Update a Gamma prior independently for each group of unweighted `EventIntensity()`
-rows from `exposure_table` or their pooled totals. Both prior and posterior use **shape and rate**.
+rows from `exposure_table` or their combined totals. Both prior and posterior use **shape and rate**.
 With `offset=:exposure` estimate an annual intensity. With `offset=:expected`
 estimate a common multiplier on the supplied baseline intensities (A/E).
 
-Return totals, posterior shape, rate, mean and equal-tailed credible bounds.
+Each result has the group columns, the totals `events` and `offset`, the posterior
+`shape`, `rate` and `mean`, and equal-tailed credible bounds `lower` and `upper`.
 For Distributions.jl use `Gamma(result.shape, inv(result.rate))` because its
 second argument is scale. For partial pooling or probability studies use
 [`study_loglikelihood`](@ref) in a custom model.

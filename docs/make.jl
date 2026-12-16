@@ -1,9 +1,10 @@
-using Documenter, ExperienceAnalysis
+using Documenter, DocumenterCodeBlocks, ExperienceAnalysis
 
 makedocs(;
     modules=[ExperienceAnalysis],
+    plugins=[CodeBlocks()],
     format=Documenter.HTML(; canonical="https://docs.juliaactuary.org/ExperienceAnalysis/stable/",
-                           collapselevel=1),
+                           collapselevel=1, assets=["assets/tables.css"]),
     pages=[
         "Overview" => "index.md",
         "Tutorials" => [

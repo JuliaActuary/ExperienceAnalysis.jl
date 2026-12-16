@@ -1,6 +1,6 @@
 # ExperienceAnalysis.jl
 
-ExperienceAnalysis.jl turns policy records into exposure intervals. Use the intervals to compare actual and expected events (A/E), estimate rates, measure uncertainty or analyze recurring transactions such as withdrawals.
+ExperienceAnalysis.jl splits each policy record into dated exposure rows. The exposure of a row is the number of years that count under the study rules. Divide actual events by expected events to get the actual-to-expected ratio (A/E). You can also estimate rates, measure uncertainty or analyze recurring transactions such as withdrawals.
 
 ## Start here
 
@@ -19,45 +19,86 @@ The examples use ExperienceAnalysis 3 and Julia 1.10 or later. A temporary envir
 
 ```julia
 using Pkg
-Pkg.activate(; temp=true)
-Pkg.add("ExperienceAnalysis")
-using Dates, ExperienceAnalysis
+Pkg.activate(; temp = true)
+Pkg.add(["DataFrames", "ExperienceAnalysis"])
 ```
 
-The basic and Bayesian tutorials require only the package and Julia's standard library. [Choose how deaths fall within a year](within_year.md) also uses MortalityTables.jl. The optional [Turing tutorial](turing.md) and [model from issue](inception.md) share their own project.
+The tutorials use DataFrames.jl for the census and to show results as tables. The package itself accepts any Tables.jl source. [Choose how deaths fall within a year](within_year.md) also uses MortalityTables.jl. The optional [Turing tutorial](turing.md) and [model from issue](inception.md) share their own project, which needs Julia 1.11 or later.
 
 ## How a study works
 
 A study has three steps:
 
-1. Define the study with `Study`. It sets where intervals split, what you observe and which dates you observe.
-2. Split each policy into exposure rows. `exposure` takes one policy. `exposure_table` takes a census table.
+1. Define the study with `Study`. It sets where a new row starts, what you observe and which dates you observe.
+2. Split each policy into exposure rows. `exposure_table` takes a census, a table of policies. `exposure` takes one policy.
 3. Add up the rows with `experience_summary`, or use them in a likelihood.
 
+Start with a census, with one row per policy:
+
 ```@example overview
-using Dates, ExperienceAnalysis
-census = [(issue_date=Date(2022, 7, 1), end_date=Date(2024, 3, 15), status=:death),
-          (issue_date=Date(2023, 1, 1), end_date=missing, status=:active)]
-study = Study(Anniversary(Year(1)), AnnualProbability();
-              study_start=Date(2023, 1, 1), study_end=Date(2024, 12, 31))
-rows = exposure_table(study, census; event=r -> r.status == :death)
+using Dates, DataFrames, ExperienceAnalysis
+
+census = DataFrame(
+    policy_id = [1, 2],
+    issue_date = [Date(2022, 7, 1), Date(2023, 1, 1)],
+    end_date = [Date(2024, 3, 15), missing],
+    status = [:death, :active],
+    q = [0.02, 0.01],  # annual probability of death you expect
+)
+```
+
+Define the study:
+
+```@example overview
+study = Study(
+    Anniversary(Year(1)),
+    AnnualProbability();
+    study_start = Date(2023, 1, 1),
+    study_end = Date(2024, 12, 31),
+)
+nothing # hide
+```
+
+Split the policies into exposure rows. `event` says which policies ended in the event you count. `expected` names the column of annual probabilities:
+
+```@example overview
+is_death(policy) = policy.status == :death
+rows = exposure_table(study, census; event = is_death, expected = :q)
+
 @assert getproperty.(rows, :from) == [Date(2023), Date(2023, 7, 1), Date(2023), Date(2024)] # hide
 @assert getproperty.(rows, :until) == [Date(2023, 7, 1), Date(2024, 7, 1), Date(2024), Date(2025)] # hide
 @assert getproperty.(rows, :policy_year) == [1, 2, 1, 2] # hide
 @assert getproperty.(rows, :actual) == [0, 1, 0, 0] # hide
-experience_summary(rows)
+select(
+    DataFrame(rows),
+    :policy_id, :from, :until, :policy_year,
+    :exposure, :actual, :expected,
+)
 ```
 
-The study produces four rows:
+Policy 1 was issued before the study, so its first row starts on the study start date. The insured died on March 15, 2024. `AnnualProbability()` counts exposure through the end of that policy year, June 30, 2024. Policy 2 is still in force, so its last row ends at the study end.
 
-| Policy | `from` | `until` | `policy_year` | `exposure` | `actual` |
-|:---|:---|:---|:---|---:|---:|
-| 1 | 2023-01-01 | 2023-07-01 | 1 | 0.496 | 0 |
-| 1 | 2023-07-01 | 2024-07-01 | 2 | 1.0 | 1 |
-| 2 | 2023-01-01 | 2024-01-01 | 1 | 1.0 | 0 |
-| 2 | 2024-01-01 | 2025-01-01 | 2 | 1.0 | 0 |
+Add up the rows to compare actual with expected deaths. `ae` is the ratio:
 
-Policy 1 was issued before the study, so its first row starts on the study start date. It died on March 15, 2024. Under `AnnualProbability()`, the death year counts as a full year of exposure. Policy 2 is still in force, so its last row ends at the study end.
+```@example overview
+DataFrame(experience_summary(rows))
+```
+
+### Exposure rows
+
+Each row is one interval of one policy. `exposure` returns these fields:
+
+| Field | Meaning |
+|:---|:---|
+| `from`, `until` | Start and end of the interval. `from` is in the interval and `until` is not. |
+| `policy_year` | Policy year on the `from` date, counted from 1 |
+| `exposure` | Years of exposure. Under a probability model, a death counts through the end of its row, so this can be more than the time at risk. |
+| `actual` | 1 if the target event happened in the interval, otherwise 0 |
+| `model` | The observation model |
+
+`exposure_table` also keeps every census column on each row. With `expected`, it adds the expected number of events for the row.
+
+`exposure_table` reads the target event from the column `event`, unless you name another column or pass a function. With `exposure`, pass `event = true` if the policy ended in the target event. Without it, the exit counts as any other exit, such as a lapse.
 
 ### Study
 
@@ -71,7 +112,7 @@ Policy 1 was issued before the study, so its first row starts on the study start
 | `left_partials`, `right_partials` | Keep intervals that the study start or end cuts short | `true` |
 | `daycount` | How to count the days in a row as years. See [Count days as years](intervals.md#Count-days-as-years). | `ActualActualPolicy()`: actual days in each policy year |
 
-A policy issued before `study_start` enters the study on that date. Its `policy_year` still counts from issue. Time before the study start is not exposure, because only policies that survived to that date are in the data. Policies that are still in force need a finite `study_end`.
+A policy issued before `study_start` enters the study on that date. Its `policy_year` still counts from issue. Time before the study start is not exposure. See [Study dates](intervals.md#Study-dates). Policies that are still in force need a finite `study_end`.
 
 ### Schedules
 
@@ -88,14 +129,20 @@ Here is one policy under each schedule. It was issued on July 1, 2023 and is sti
 
 ```@example overview
 issue = Date(2023, 7, 1)
+
 anniversaries = Anniversary(Year(1))
 calendar_years = Calendar(Year(1))
 premium_increase = Cutpoints([Date(2024, 4, 1)])
 all_three = Split(anniversaries, calendar_years, premium_increase)
+nothing # hide
+```
 
+The policy has not ended, so its end date is `missing`:
+
+```@example overview
 function policy_rows(schedule)
-    study = Study(schedule, EventIntensity(); study_end=Date(2024, 12, 31))
-    return exposure(study, issue, missing)  # `missing`: the policy has not ended
+    study = Study(schedule, EventIntensity(); study_end = Date(2024, 12, 31))
+    return exposure(study, issue, missing)
 end
 nothing # hide
 ```
@@ -121,7 +168,7 @@ With `all_three`, every row has one policy year, one calendar year and one premi
 @assert getproperty.(policy_rows(calendar_years), :from) == [issue, Date(2024)] # hide
 @assert getproperty.(policy_rows(premium_increase), :from) == [issue, Date(2024, 4, 1)] # hide
 @assert getproperty.(policy_rows(all_three), :from) == [issue, Date(2024), Date(2024, 4, 1), Date(2024, 7, 1)] # hide
-[(; r.from, r.until, r.policy_year) for r in policy_rows(all_three)]
+select(DataFrame(policy_rows(all_three)), :from, :until, :policy_year)
 ```
 
 The first row starts on the issue date, or on the study start if that is later. It does not wait for the first date in the schedule.
@@ -138,37 +185,23 @@ Use other periods for shorter or longer rows. These are common choices:
 
 [Exposure conventions](intervals.md) gives the details: leap years, month ends, rows that cross an anniversary and rows cut short by the study dates.
 
-### Exposure rows
-
-Each row is one interval of one policy. `exposure` returns these fields:
-
-| Field | Meaning |
-|:---|:---|
-| `from`, `until` | Start and end of the interval. `from` is in the interval and `until` is not. |
-| `policy_year` | Policy year on the `from` date, counted from 1 |
-| `exposure` | Time at risk, in years |
-| `actual` | 1 if the target event happened in the interval, otherwise 0 |
-| `model` | The observation model |
-
-`exposure_table` also keeps every census column on each row. With `expected`, it adds the expected number of events for the row.
-
 ### Choose what you observe
 
-Suppose a policy starts on January 1 and the insured dies on March 31. You can record the death as a binary outcome in a policy year or use the time until death. That choice affects the denominator and the likelihood.
+Suppose a policy starts on January 1 and the insured dies on March 31. A probability model records whether the death occurred in the policy year. An intensity model also uses the time until death. The choice changes the exposure and the likelihood.
 
 ```@example overview
-using Dates, ExperienceAnalysis
-schedule = Anniversary(Year(1))
-issue, death = Date(2025), Date(2025, 3, 31)
-function observed(model)
-    study = Study(schedule, model; study_end=Date(2025, 12, 31))
-    only(exposure(study, issue, death; event=true))
+function death_row(model)
+    study = Study(Anniversary(Year(1)), model; study_end = Date(2025, 12, 31))
+    issue, death = Date(2025, 1, 1), Date(2025, 3, 31)
+    return only(exposure(study, issue, death; event = true))
 end
-binary = observed(AnnualProbability())
-timed = observed(EventIntensity())
+
+binary = death_row(AnnualProbability())
+timed = death_row(EventIntensity())
+
 @assert binary.actual == timed.actual == 1 # hide
 @assert binary.exposure == 1 && timed.exposure ≈ 90/365 # hide
-(binary_years=binary.exposure, days_at_risk=Dates.value(timed.until - timed.from))
+select(DataFrame([binary, timed]), :model, :from, :until, :exposure, :actual)
 ```
 
 | Question | Model | Input for `expected` | Exposure for this death |
@@ -177,7 +210,9 @@ timed = observed(EventIntensity())
 | The same, with your own assumption about when deaths occur in the year | `IntervalProbability()` | Probability `p` for the row | One year |
 | How long was the policy at risk? | `EventIntensity()` | Intensity `m` per year | 90 days |
 
-All three stop at study end. A competing exit, such as a lapse in a mortality study, stops on its recorded day. Use `EventIntensity()` for transactions so that withdrawals after an exit cannot match continued exposure.
+An intensity is a rate per year of exposure. It is also called the force of mortality, or the hazard. If you have an annual probability `q` below 1, the intensity for a constant force is `-log1p(-q)`.
+
+All three stop at study end. A competing exit, such as a lapse in a mortality study, stops on its recorded day. `transaction_summary` requires `EventIntensity()` rows, so that withdrawals after an exit cannot match continued exposure.
 
 ## Find details
 

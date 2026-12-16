@@ -25,6 +25,10 @@ An unmatched transaction raises an error unless `unmatched=:ignore`.
 Report signed totals, frequency per exposure year, utilization (share of
 intervals with activity), average transaction amount and amount per year.
 Grouping uses exposure columns, including intervals with no transactions.
+
+Each result has the group columns and `intervals`, `active_intervals`,
+`transactions`, `amount`, `exposure`, `frequency`, `utilization`,
+`average_amount` and `amount_per_exposure`.
 """
 function transaction_summary(rows, transactions; id::Symbol=:policy_id, date::Symbol=:date,
                              amount::Symbol=:amount, by=(), unmatched::Symbol=:error)

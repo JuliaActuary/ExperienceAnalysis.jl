@@ -15,7 +15,11 @@ struct Anniversary{P<:DatePeriod} <: Schedule
     end
 end
 
-"""Cut on calendar boundaries, e.g. `Calendar(Quarter(1))` for quarters."""
+"""
+    Calendar(period)
+
+Cut on calendar boundaries, e.g. `Calendar(Quarter(1))` for quarters.
+"""
 struct Calendar{P<:DatePeriod} <: Schedule
     period::P
     function Calendar(period::P) where {P<:DatePeriod}
@@ -189,7 +193,11 @@ struct IntervalProbability <: ObservationModel end
 
 const _BinaryModel = Union{AnnualProbability,IntervalProbability}
 
-"""Observe an event count and time at risk through the event day, using an annual intensity."""
+"""
+    EventIntensity()
+
+Observe an event count and time at risk through the event day, using an annual intensity.
+"""
 struct EventIntensity <: ObservationModel end
 
 """
@@ -238,7 +246,7 @@ _until(::_BinaryModel, boundary, observed_stop, event) = event ? boundary : min(
 Observe one policy spell. `end_date` is the inclusive last observed day or
 `missing` for an open spell with a finite study end. Set `event=true` only
 for the target decrement. Each named tuple has half-open dates `from` and
-`until`, the policy year at entry, exposure years, actual (0 or 1) and model.
+`until`, the policy year on the `from` date, exposure years, actual (0 or 1) and model.
 Only the target event under `AnnualProbability()` or `IntervalProbability()`
 receives the rest of its interval, always capped at study end.
 

@@ -2,17 +2,26 @@ using Dates, ExperienceAnalysis, Random, Turing
 
 # The Bayesian tutorial has two deaths in each group of 75 and 25 lives.
 census = map(1:100) do id
-    death = id in (1, 2, 76, 77)
-    (issue_date=Date(2024), end_date=death ? Date(2024, 7, 1) : Date(2024, 12, 31),
-     event=death, group=id <= 75 ? 1 : 2)
+    died = id in (1, 2, 76, 77)
+    return (
+        group = id <= 75 ? 1 : 2,
+        issue_date = Date(2024, 1, 1),
+        end_date = died ? Date(2024, 7, 1) : Date(2024, 12, 31),
+        event = died,
+    )
 end
-basis = Anniversary(Year(1))
-at_risk = exposure_table(Study(basis, EventIntensity()), census; expected=0.04)
-binary = exposure_table(Study(basis, AnnualProbability(); study_end=Date(2024, 9, 30)), census)
+
+# Time at risk through the end of the year
+intensity_study = Study(Anniversary(Year(1)), EventIntensity())
+at_risk = exposure_table(intensity_study, census; expected = 0.04)
+
+# Whether each person died by September 30
+binary_study = Study(Anniversary(Year(1)), AnnualProbability(); study_end = Date(2024, 9, 30))
+binary = exposure_table(binary_study, census)
 
 @model function common_intensity(rows)
     m ~ Gamma(2, 1/50)  # Turing uses shape and scale
-    Turing.@addlogprob! (; loglikelihood=study_loglikelihood(m, rows))
+    Turing.@addlogprob! (; loglikelihood = study_loglikelihood(m, rows))
 end
 
 # Non-centered partial pooling of annual probabilities on the log-odds scale.
@@ -24,7 +33,7 @@ end
     ll = study_loglikelihood(rows) do row
         annual_q[row.group]
     end
-    Turing.@addlogprob! (; loglikelihood=ll)
+    Turing.@addlogprob! (; loglikelihood = ll)
     return annual_q
 end
 

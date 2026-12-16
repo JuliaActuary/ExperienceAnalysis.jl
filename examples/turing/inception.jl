@@ -77,20 +77,36 @@ with_age(rows) = [merge(r, (age=entry_age(r),)) for r in rows]
 # the log mortality at the moment of death, taken as the end of its last day.
 function mortality_loglikelihood(p, deaths)
     return sum(deaths) do r
-        integrated = average_mortality(p, r.age, r.policy_year, r.exposure) * r.exposure
-        r.actual * log_mortality(p, r.age + r.exposure, r.policy_year) - integrated
+        # Every row subtracts the mortality integrated over its time at risk.
+        average = average_mortality(p, r.age, r.policy_year, r.exposure)
+        integrated = average * r.exposure
+
+        # A death adds the log mortality at the end of the row.
+        at_end = log_mortality(p, r.age + r.exposure, r.policy_year)
+        r.actual * at_end - integrated
     end
 end
 
 @model function policy_model(deaths, lapses)
-    a ~ Normal(log(0.005), 1)             # log mortality intensity at 50, ultimate
-    b ~ Normal(0.08, 0.03)                # Gompertz slope per year of age
-    s ~ Normal(0, 0.5)                    # log select multiplier, policy years 1-2
-    l ~ filldist(Normal(log(0.05), 1), 3) # log lapse intensity, years 1, 2 and 3+
+    # Log mortality intensity at age 50, after the select period
+    a ~ Normal(log(0.005), 1)
+
+    # Gompertz slope per year of age
+    b ~ Normal(0.08, 0.03)
+
+    # Log select multiplier, policy years 1 and 2
+    s ~ Normal(0, 0.5)
+
+    # Log lapse intensity, policy years 1, 2 and 3+
+    l ~ filldist(Normal(log(0.05), 1), 3)
+
     p = (; a, b, s, l)
-    ll = mortality_loglikelihood(p, deaths) +
-         study_loglikelihood(r -> lapse(p, r.policy_year), lapses)
-    Turing.@addlogprob! (; loglikelihood=ll)
+    lapse_rate(r) = lapse(p, r.policy_year)
+
+    ll_deaths = mortality_loglikelihood(p, deaths)
+    ll_lapses = study_loglikelihood(lapse_rate, lapses)
+    Turing.@addlogprob! (; loglikelihood = ll_deaths + ll_lapses)
+
     return p
 end
 
@@ -117,25 +133,44 @@ end
 summarize(xs) = (mean=mean(xs), lower=quantile(xs, 0.05), upper=quantile(xs, 0.95))
 
 # Bands for checking the fit against cells.
-duration(r) = r.policy_year <= 2 ? "Policy years 1–2" : r.policy_year <= 5 ? "Policy years 3–5" :
-              r.policy_year <= 10 ? "Policy years 6–10" : "Policy years 11+"
-middle_age(r) = r.age + r.exposure / 2
-age_band(r) = middle_age(r) < 45 ? "Attained age under 45" : middle_age(r) < 55 ? "Attained age 45–54" :
-              middle_age(r) < 65 ? "Attained age 55–64" : "Attained age 65+"
+function duration(r)
+    r.policy_year <= 2 && return "Policy years 1–2"
+    r.policy_year <= 5 && return "Policy years 3–5"
+    r.policy_year <= 10 && return "Policy years 6–10"
+    return "Policy years 11+"
+end
 
-# For each band: actual deaths, posterior mean of expected deaths, and a 90%
+middle_age(r) = r.age + r.exposure / 2
+
+function age_band(r)
+    middle_age(r) < 45 && return "Attained age under 45"
+    middle_age(r) < 55 && return "Attained age 45–54"
+    middle_age(r) < 65 && return "Attained age 55–64"
+    return "Attained age 65+"
+end
+
+# For one band: actual deaths, posterior mean of expected deaths, and a 90%
 # range of replicated counts, which adds Poisson variation to the uncertainty
 # in the parameters.
-function predictive_check(rng, band, labels, deaths, draws)
-    map(labels) do label
-        rows = filter(r -> band(r) == label, deaths)
-        expected = [sum(r -> average_mortality(p, r.age, r.policy_year, r.exposure) * r.exposure, rows)
-                    for p in draws]
-        replicated = [rand(rng, Poisson(e)) for e in expected]
-        lower, upper = quantile(replicated, [0.05, 0.95])
-        (; label, actual=sum(r.actual for r in rows), expected=mean(expected),
-           range=(floor(Int, lower), ceil(Int, upper)))
+function predictive_check(rng, band, label, deaths, draws)
+    rows = filter(r -> band(r) == label, deaths)
+
+    # Expected deaths in the band, for each posterior draw
+    expected = map(draws) do p
+        sum(rows) do r
+            average_mortality(p, r.age, r.policy_year, r.exposure) * r.exposure
+        end
     end
+
+    replicated = [rand(rng, Poisson(e)) for e in expected]
+    lower, upper = quantile(replicated, [0.05, 0.95])
+    return (;
+        label,
+        actual = sum(r.actual for r in rows),
+        expected = mean(expected),
+        lower = floor(Int, lower),
+        upper = ceil(Int, upper),
+    )
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__

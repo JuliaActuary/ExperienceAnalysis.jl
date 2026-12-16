@@ -7,7 +7,7 @@ A `Study` splits each policy into exposure rows. This page explains which dates 
 Each schedule specifies dates on which a new interval starts. `Split` uses the union of those dates. It gives the coarsest schedule that respects every input boundary. Reordering, regrouping or repeating inputs produces the same intervals.
 
 | Schedule | Boundaries |
-|---|---|
+|:---|:---|
 | `Anniversary(Year(1))` | Policy anniversaries |
 | `Calendar(Quarter(1))` | Calendar quarters |
 | `Cutpoints(dates)` | Specific dates, such as a change in rates |
@@ -36,7 +36,7 @@ Census and study dates are inclusive. Output intervals are half-open. The date t
 `Calendar(period)` uses fixed calendar dates. The dates do not depend on the policy.
 
 | Schedule | New interval starts on |
-|---|---|
+|:---|:---|
 | `Calendar(Year(1))` | January 1 |
 | `Calendar(Quarter(1))` | January 1, April 1, July 1 and October 1 |
 | `Calendar(Month(1))` | The first day of each month |
@@ -118,7 +118,7 @@ only(table_rows)
 The exposure of a row is `yearfrac(from, until, daycount)`, where `daycount` is the day count convention of the `Study`. The default, `ActualActualPolicy()`, divides the days in a row by the days in the policy year that contains them, whatever the schedule. Pass another convention with the `daycount` keyword of `Study`. ExperienceAnalysis defines `ActualActualPolicy`. The other conventions come from [DayCounts.jl](https://juliafinance.github.io/DayCounts.jl/dev/), and ExperienceAnalysis exports them.
 
 | Convention | Length of a year |
-|---|---|
+|:---|:---|
 | `ActualActualPolicy()` | Days in the policy year, 365 or 366 (the default) |
 | `ActualActualISDA()` | Days in the calendar year, 365 or 366 |
 | `Actual365Fixed()` | 365 days |

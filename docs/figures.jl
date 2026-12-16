@@ -1,4 +1,4 @@
-# Inline SVG figures for the statistical assumptions page. Each function returns
+# Inline SVG figures for the overview and the statistical assumptions page. Each function returns
 # `HTML`, which Documenter places in the page, so the figures follow the light
 # and dark themes and are computed from the same values the page shows.
 
@@ -76,6 +76,40 @@ function timeline_figure(rows; birthday, study_start, study_end, death, soa_unti
     end
     print(io, """<text class="t2" x="8" y="170">Gray rows are the same under both rules. \
         Numbers are days of exposure.</text></svg>""")
+    return HTML(String(take!(io)))
+end
+
+"""
+Timeline of one policy's rows under several schedules. `lanes` pairs a
+schedule's name with its rows and one label per row. `marks` pairs each date
+where a row can start or end with what happens on it.
+"""
+function schedule_figure(lanes, marks)
+    lo, hi = first(first(marks)), first(last(marks))
+    x(d) = 150 + 530 * days(lo, d) / days(lo, hi)
+    bottom = 42 + 34 * length(lanes)
+    io = IOBuffer()
+    print(io, FIGURE_STYLE, """<svg class="ea-fig" viewBox="0 0 720 $(bottom + 26)" role="img" \
+        aria-labelledby="ea-sc-t"><title id="ea-sc-t">Rows of one policy under each schedule. \
+        A new row starts wherever the schedule has a date.</title>""")
+    for (date, what) in marks
+        # The study end is an inclusive date, so label the day before the boundary.
+        shown = date == hi ? date - Day(1) : date
+        print(io, """<text class="m" x="$(f1(x(date)))" y="18">$what</text>""",
+              """<line class="gr" x1="$(f1(x(date)))" x2="$(f1(x(date)))" y1="26" y2="$bottom"/>""",
+              """<text class="t2 m" x="$(f1(x(date)))" y="$(bottom + 18)">\
+              $(monthabbr(shown)) $(day(shown)), $(year(shown))</text>""")
+    end
+    for (i, (name, (rows, labels))) in enumerate(lanes)
+        y = 36 + 34 * (i - 1)
+        print(io, """<text x="8" y="$(y + 16)" style="font-family:ui-monospace,Menlo,Consolas,monospace">$name</text>""")
+        for (r, label) in zip(rows, labels)
+            a, b = x(r.from), x(r.until)
+            print(io, """<rect class="row" x="$(f1(a + 1))" y="$y" width="$(f1(b - a - 2))" height="24" rx="3"/>""",
+                  """<text class="m" x="$(f1((a + b) / 2))" y="$(y + 16)">$label</text>""")
+        end
+    end
+    print(io, "</svg>")
     return HTML(String(take!(io)))
 end
 

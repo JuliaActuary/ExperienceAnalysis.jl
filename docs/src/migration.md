@@ -3,7 +3,7 @@
 Version 3 requires Julia 1.10 or later. Choose an observation model explicitly, then reuse the same study for individual policies and census tables. Dates in the census and study window remain inclusive.
 
 | In 2.x | In 3.x |
-|---|---|
+|:---|:---|
 | `AnniversaryCalendar(p, c)` | `Split(Anniversary(p), Calendar(c))` |
 | `AnniversaryCalendar(p, nothing)` or `AnniversaryCalendar(nothing, c)` | `Anniversary(p)` or `Calendar(c)` |
 | Study window and partial flags on `exposure` | Pass them to `Study(schedule, model; ...)` |

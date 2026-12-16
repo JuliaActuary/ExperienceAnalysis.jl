@@ -97,7 +97,7 @@ group_estimates(probabilities)
 Illustrative results from four chains with 2,000 retained draws each are shown below.
 
 | Group | Deaths by September 30 | Separate annual estimate | Pooled posterior mean | 95% credible interval |
-|---|---:|---:|---:|---:|
+|:---|---:|---:|---:|---:|
 | 1 | 2 of 75 | 3.55% | 4.88% | 1.36%–10.38% |
 | 2 | 2 of 25 | 10.54% | 6.40% | 1.80%–15.90% |
 

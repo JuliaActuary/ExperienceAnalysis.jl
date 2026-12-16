@@ -5,7 +5,7 @@
 Choose the input and event convention together. Let `t` be the exposure in years for one row.
 
 | Observation model | Input | Expected events | Target event exposure |
-|---|---|---|---|
+|:---|:---|:---|:---|
 | `AnnualProbability()` | Annual probability `q` between 0 and 1 | `1 - (1 - q)^t` | Continue through the earlier of interval end and study end. See [Events in a partial policy year](#Events-in-a-partial-policy-year). |
 | `IntervalProbability()` | Probability `p` for the row, between 0 and 1 | `p` | The same as `AnnualProbability()` |
 | `EventIntensity()` | Nonnegative annual intensity `m` | `m * t` | Through the event day |
@@ -101,7 +101,7 @@ Read the chart one row at a time. A marker on the line at 1 means the rule gives
 The same values, as this package / SOA and ILEC:
 
 | Timing of deaths within the year | Cut by study start | Cut by study end | Split into two rows |
-|---|---|---|---|
+|:---|:---|:---|:---|
 | Constant force | 1.000 / 1.089 | 1.000 / 0.936 | 1.000 / 1.000 |
 | Falling force (Balducci) | 0.918 / 1.000 | 1.080 / 1.000 | 1.007 / 1.000 |
 | Rising force (uniform deaths) | 1.080 / 1.176 | 0.918 / 0.870 | 0.993 / 1.000 |

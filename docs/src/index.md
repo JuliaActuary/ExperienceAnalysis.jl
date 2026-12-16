@@ -5,7 +5,7 @@ ExperienceAnalysis.jl turns policy records into exposure intervals. Use the inte
 ## Start here
 
 | If you want to… | Follow this guide |
-|---|---|
+|:---|:---|
 | Calculate a mortality A/E and check every row | [Basic tutorial](basic.md) |
 | Estimate an intensity and an A/E multiplier with credible intervals | [Bayesian tutorial](bayesian.md) |
 | Choose how deaths fall within a year and use a mortality table | [Choose how deaths fall within a year](within_year.md) |
@@ -51,7 +51,7 @@ experience_summary(rows)
 The study produces four rows:
 
 | Policy | `from` | `until` | `policy_year` | `exposure` | `actual` |
-|---|---|---|---|---:|---:|
+|:---|:---|:---|:---|---:|---:|
 | 1 | 2023-01-01 | 2023-07-01 | 1 | 0.496 | 0 |
 | 1 | 2023-07-01 | 2024-07-01 | 2 | 1.0 | 1 |
 | 2 | 2023-01-01 | 2024-01-01 | 1 | 1.0 | 0 |
@@ -64,8 +64,8 @@ Policy 1 was issued before the study, so its first row starts on the study start
 `Study(schedule, model; ...)` holds every choice that defines the study.
 
 | Argument | Meaning | Default |
-|---|---|---|
-| `schedule` | Dates where a new interval starts. See [Schedules](#Schedules). | Required |
+|:---|:---|:---|
+| `schedule` | Dates where a new row starts. See [Schedules](#Schedules). | Required |
 | `model` | `AnnualProbability()`, `IntervalProbability()` or `EventIntensity()`. See [Choose what you observe](#Choose-what-you-observe). | Required |
 | `study_start`, `study_end` | First and last observed day. Both days are included. | No limit |
 | `left_partials`, `right_partials` | Keep intervals that the study start or end cuts short | `true` |
@@ -75,34 +75,75 @@ A policy issued before `study_start` enters the study on that date. Its `policy_
 
 ### Schedules
 
-A schedule gives the dates where a new interval starts.
+A schedule sets the dates where a new row starts. Each row gets one rate, so start a new row wherever the rate can change.
 
-| Schedule | New interval starts on | Use it when |
-|---|---|---|
-| `Anniversary(Year(1))` | Each policy anniversary | Rates depend on policy year |
-| `Calendar(Year(1))` | Each January 1 | Rates or reports depend on calendar year |
-| `Cutpoints(dates)` | The dates you give | A rate or rule changes on a known date |
-| `Split(a, b, ...)` | Every date from each schedule given | More than one of these applies |
+| Schedule | A new row starts on | Use it when the rate depends on |
+|:---|:---|:---|
+| `Anniversary(Year(1))` | Each policy anniversary | Policy year |
+| `Calendar(Year(1))` | Each January 1 | Calendar year |
+| `Cutpoints(dates)` | Each date in `dates` | A change on a known date |
+| `Split(a, b, ...)` | Every date from `a`, `b` and the rest | More than one of these |
 
-Other periods also work, such as `Anniversary(Month(1))` or `Calendar(Quarter(1))`. This policy was issued on July 1, 2023 and ended on September 30, 2024. Each schedule gives different start dates:
+Here is one policy under each schedule. It was issued on July 1, 2023 and is still in force when the study ends on December 31, 2024. The insurer raised premiums on April 1, 2024, which may change the lapse rate.
 
 ```@example overview
-issue, stop = Date(2023, 7, 1), Date(2024, 9, 30)
-starts(schedule) = getproperty.(exposure(Study(schedule, EventIntensity()), issue, stop), :from)
-@assert starts(Split(Anniversary(Year(1)), Calendar(Year(1)))) == [issue, Date(2024), Date(2024, 7, 1)] # hide
-(anniversary=starts(Anniversary(Year(1))),
- calendar=starts(Calendar(Year(1))),
- both=starts(Split(Anniversary(Year(1)), Calendar(Year(1)))))
+issue = Date(2023, 7, 1)
+anniversaries = Anniversary(Year(1))
+calendar_years = Calendar(Year(1))
+premium_increase = Cutpoints([Date(2024, 4, 1)])
+all_three = Split(anniversaries, calendar_years, premium_increase)
+
+function policy_rows(schedule)
+    study = Study(schedule, EventIntensity(); study_end=Date(2024, 12, 31))
+    return exposure(study, issue, missing)  # `missing`: the policy has not ended
+end
+nothing # hide
 ```
 
-[Exposure conventions](intervals.md) gives the details for each schedule, the study dates and intervals cut short.
+```@setup overview
+include(pkgdir(ExperienceAnalysis, "docs", "figures.jl"))
+```
+
+```@example overview
+schedule_figure( # hide
+    ["anniversaries" => (policy_rows(anniversaries), ["policy year 1", "policy year 2"]), # hide
+     "calendar_years" => (policy_rows(calendar_years), ["2023", "2024"]), # hide
+     "premium_increase" => (policy_rows(premium_increase), ["before increase", "after increase"]), # hide
+     "all_three" => (policy_rows(all_three), ["row 1", "row 2", "row 3", "row 4"])], # hide
+    [issue => "issue", Date(2024) => "January 1", Date(2024, 4, 1) => "increase", # hide
+     Date(2024, 7, 1) => "anniversary", Date(2025) => "study end"]) # hide
+```
+
+With `all_three`, every row has one policy year, one calendar year and one premium level:
+
+```@example overview
+@assert getproperty.(policy_rows(anniversaries), :from) == [issue, Date(2024, 7, 1)] # hide
+@assert getproperty.(policy_rows(calendar_years), :from) == [issue, Date(2024)] # hide
+@assert getproperty.(policy_rows(premium_increase), :from) == [issue, Date(2024, 4, 1)] # hide
+@assert getproperty.(policy_rows(all_three), :from) == [issue, Date(2024), Date(2024, 4, 1), Date(2024, 7, 1)] # hide
+[(; r.from, r.until, r.policy_year) for r in policy_rows(all_three)]
+```
+
+The first row starts on the issue date, or on the study start if that is later. It does not wait for the first date in the schedule.
+
+Use other periods for shorter or longer rows. These are common choices:
+
+| To study | Use |
+|:---|:---|
+| Mortality by policy year | `Anniversary(Year(1))` |
+| Mortality by policy year, with rates that improve each January 1 | `Split(Anniversary(Year(1)), Calendar(Year(1)))` |
+| Lapses month by month around the end of a level premium term | `Anniversary(Month(1))` |
+| Events in each calendar quarter for a report | `Calendar(Quarter(1))` |
+| Lapses by policy year, before and after the premium increase | `Split(Anniversary(Year(1)), Cutpoints([Date(2024, 4, 1)]))` |
+
+[Exposure conventions](intervals.md) gives the details: leap years, month ends, rows that cross an anniversary and rows cut short by the study dates.
 
 ### Exposure rows
 
 Each row is one interval of one policy. `exposure` returns these fields:
 
 | Field | Meaning |
-|---|---|
+|:---|:---|
 | `from`, `until` | Start and end of the interval. `from` is in the interval and `until` is not. |
 | `policy_year` | Policy year on the `from` date, counted from 1 |
 | `exposure` | Time at risk, in years |
@@ -131,7 +172,7 @@ timed = observed(EventIntensity())
 ```
 
 | Question | Model | Input for `expected` | Exposure for this death |
-|---|---|---|---|
+|:---|:---|:---|:---|
 | Did death occur during the interval? | `AnnualProbability()` | Annual probability `q` | One year |
 | The same, with your own assumption about when deaths occur in the year | `IntervalProbability()` | Probability `p` for the row | One year |
 | How long was the policy at risk? | `EventIntensity()` | Intensity `m` per year | 90 days |

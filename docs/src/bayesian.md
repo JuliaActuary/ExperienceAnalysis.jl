@@ -101,7 +101,7 @@ groups = gamma_posterior(at_risk; shape=2, rate=50, by=:group)
 ```
 
 | Group | Deaths | Exposure years | Crude rate per 100 years | Posterior mean per 100 years |
-|---|---:|---:|---:|---:|
+|:---|---:|---:|---:|---:|
 | 1 | 2 | 74 | 2.70 | 3.23 |
 | 2 | 2 | 24 | 8.33 | 5.41 |
 

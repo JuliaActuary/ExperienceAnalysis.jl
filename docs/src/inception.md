@@ -22,7 +22,7 @@ The file simulates 40,000 policies issued from 2000 to mid-2024, with issue ages
 The generating hazards are annual intensities:
 
 | Decrement | Hazard | True values |
-|---|---|---|
+|:---|:---|:---|
 | Death | `exp(a + b * (age - 50) + s * (policy_year <= 2))` | `exp(a) = 0.004`, `b = 0.09`, `exp(s) = 0.6` |
 | Lapse | `exp(l[min(policy_year, 3)])` | 10%, 7% and 4% in years 1, 2 and 3+ |
 
@@ -120,7 +120,7 @@ summarize(exp.(getproperty.(draws, :s)))
 ```
 
 | Quantity | Truth | Posterior mean | 90% interval | Crude rate in this sample |
-|---|---:|---:|---:|---:|
+|:---|---:|---:|---:|---:|
 | Mortality intensity at 50, per 1,000 | 4.00 | 3.90 | 3.53–4.30 | |
 | Gompertz slope `b` | 0.090 | 0.090 | 0.085–0.094 | |
 | Select multiplier `exp(s)` | 0.60 | 0.71 | 0.55–0.88 | |
@@ -146,7 +146,7 @@ summarize([sum(r.death for r in x) for x in projections])
 ```
 
 | Issue age 45 | Truth | Posterior mean | 90% interval |
-|---|---:|---:|---:|
+|:---|---:|---:|---:|
 | Mortality rate, policy year 1, per 1,000 | 1.60 | 1.84 | 1.45–2.28 |
 | Mortality rate, policy year 2 | 1.75 | 2.02 | 1.58–2.49 |
 | Mortality rate, policy year 3 | 3.19 | 3.12 | 2.79–3.46 |
@@ -185,7 +185,7 @@ thinned = draws[1:10:end]
 ```
 
 | Band | Actual deaths | Expected | 90% predictive range |
-|---|---:|---:|---:|
+|:---|---:|---:|---:|
 | Policy years 1–2 | 51 | 52.3 | 35–70 |
 | Policy years 3–5 | 123 | 121.7 | 102–142 |
 | Policy years 6–10 | 228 | 233.3 | 204–264 |

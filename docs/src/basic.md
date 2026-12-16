@@ -42,7 +42,7 @@ rows = exposure_table(study, census; event=is_death, expected=:q)
 Each output row retains the source columns. Check `end_date` against `until`. The first is the recorded exit date. The second is the first day **outside** the credited interval.
 
 | Policy | Why the row ends where it does | Exposure | Expected deaths |
-|---|---|---:|---:|
+|:---|:---|---:|---:|
 | 1 | Death receives the rest of the observed policy year | 1 | 0.0396 |
 | 2 | Lapse stops exposure after July 1, day 183 of 366 | 0.5 | 0.0200 |
 | 3 | Study end cuts off the active policy in its second policy year | 1 | 0.0400 |
@@ -130,7 +130,7 @@ Two transactions total 500. Only one of three intervals has activity, so utiliza
 ## Checks for your own census
 
 | Symptom | What to check |
-|---|---|
+|:---|:---|
 | An open policy raises an error | Provide a finite `study_end`. A target event also needs an observed end date. |
 | One death appears on multiple rows | Sum `actual`. The original `status` column repeats on all intervals for the policy. |
 | A policy contributes no rows | Check whether it overlaps the study and whether partial intervals were excluded. |

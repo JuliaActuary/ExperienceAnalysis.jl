@@ -21,9 +21,23 @@ In `exposure`, set `event = true` for the target decrement. The default, `event 
 
 ## Changes to exposure totals
 
-In 2.0.2, continued exposure could run past study end. Exits in the first interval got the full interval even with `continued_exposure = false`. Version 3 applies the exit rule from the start and caps exposure at `study_end`.
+In 2.0.2, continued exposure could run past study end. A policy's first interval also counted in full, even if the policy lapsed or the study ended partway through it. Version 3 applies the exit rule from the start and caps exposure at `study_end`.
 
-Both partial flags still default to `true`. `right_partials = false` excludes intervals scheduled to end after `study_end`, even for earlier deaths.
+### Excluding the last partial interval
+
+Both partial flags still default to `true`. If you set `right_partials = false` in 2.x, check your results, because it now treats every policy alike. It drops any interval scheduled to end after `study_end`.
+
+In 2.0.2 it dropped that interval only when the policy ended during the study and its exposure was continued, as you would do for a death. Suppose three policies were issued January 1, 2024 and the study ends June 30, 2025. Here is the 2025 exposure each one contributes with `right_partials = false`.
+
+| Policy | 2.0.2 | 3.0 |
+|:---|:---|:---|
+| Death on March 31, 2025, with continued exposure | None | None |
+| Lapse on March 31, 2025 | January 1 to March 31 | None |
+| Still in force | January 1 to June 30 | None |
+
+In 2.0.2 the death dropped out while the other two policies kept their exposure, so A/E was too low. If the interval was the policy's first, 2.0.2 raised a `BoundsError`. Version 3 returns no rows for that policy.
+
+### A death in 3.0
 
 For a death, this replaces `exposure(ExperienceAnalysis.Anniversary(Year(1)), issue, stop, true; study_end = cutoff)`.
 

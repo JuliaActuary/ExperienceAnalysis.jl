@@ -1,4 +1,4 @@
-# Inline SVG figures for the overview and the statistical assumptions page. Each function returns
+# Inline SVG figures for the overview, the statistical assumptions and the design page. Each function returns
 # `HTML`, which Documenter places in the page, so the figures follow the light
 # and dark themes and are computed from the same values the page shows.
 
@@ -173,5 +173,50 @@ function ae_figure(results)
         transform="rotate(45 $(left + 130) $(ly - 4))"/>""",
           """<text x="$(left + 142)" y="$ly">SOA and ILEC</text>""",
           """<text class="t2" x="8" y="$(rowy(4) + 30)">A/E at q = 0.3</text></svg>""")
+    return HTML(String(take!(io)))
+end
+
+"""
+Data flow of a study: the choices that make a `Study`, the rows that
+`exposure_table` returns and the functions that read those rows.
+"""
+function architecture_figure()
+    boxes = [(x=8, y=8, w=160, name="Schedule", note="where rows start"),
+             (x=188, y=8, w=160, name="ObservationModel", note="how an event counts"),
+             (x=368, y=8, w=160, name="DayCount", note="how days become years"),
+             (x=188, y=98, w=160, name="Study", note="adds the study dates"),
+             (x=552, y=98, w=160, name="Census", note="one row per policy"),
+             (x=280, y=188, w=160, name="exposure_table", note="splits, counts, adds rates"),
+             (x=240, y=278, w=240, name="Observation rows", note="one row per policy and interval"),
+             (x=8, y=368, w=210, name="experience_totals", note="sums that can be added"),
+             (x=255, y=368, w=210, name="study_loglikelihood", note="any rate model"),
+             (x=502, y=368, w=210, name="transaction_summary", note="withdrawals and loans"),
+             (x=8, y=458, w=160, name="experience_summary", note="A/E, intervals, credibility"),
+             (x=188, y=458, w=160, name="gamma_posterior", note="exact update")]
+    arrows = ["M88 52V75H258V98", "M268 52V98", "M448 52V75H278V98", "M268 142V165H350V188",
+              "M632 142V165H370V188", "M360 232V278", "M300 322V345H113V368", "M360 322V368",
+              "M420 322V345H607V368", "M88 412V458", "M138 412V435H268V458"]
+    io = IOBuffer()
+    print(io, FIGURE_STYLE, """<svg class="ea-fig" viewBox="0 0 720 510" role="img" \
+        aria-labelledby="ea-ar-t"><title id="ea-ar-t">A schedule, an observation model and a day \
+        count make a study. The study and the census go into exposure_table, which returns \
+        observation rows. Totals, the likelihood and the transaction summary read the rows. The \
+        experience summary and the Gamma posterior read the totals.</title>\
+        <defs><marker id="ea-ar-m" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" \
+        markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--ink2)"/></marker></defs>""")
+    for d in arrows
+        print(io, """<path d="$d" fill="none" stroke="var(--ink2)" marker-end="url(#ea-ar-m)"/>""")
+    end
+    for b in boxes
+        rows = b.name == "Observation rows"
+        print(io, """<rect x="$(b.x)" y="$(b.y)" width="$(b.w)" height="44" rx="4" \
+            fill="var(--surface)"/><rect x="$(b.x)" y="$(b.y)" width="$(b.w)" height="44" rx="4" \
+            fill="var(--band)" stroke="var($(rows ? "--s1" : "--axis"))" \
+            stroke-width="$(rows ? 2 : 1)"/>""",
+              """<text class="m" x="$(b.x + b.w ÷ 2)" y="$(b.y + 19)" font-weight="600" \
+            font-size="13">$(b.name)</text>""",
+              """<text class="t2 m" x="$(b.x + b.w ÷ 2)" y="$(b.y + 35)" font-size="11">$(b.note)</text>""")
+    end
+    print(io, "</svg>")
     return HTML(String(take!(io)))
 end

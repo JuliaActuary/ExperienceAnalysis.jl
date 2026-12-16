@@ -72,6 +72,18 @@ end
     @test only(exposure(Study(halves, AnnualProbability()), Date(2024), Date(2024, 3); event=true)).exposure == 0.5
 end
 
+@testset "Splitting a row changes a binary observation, not an intensity" begin
+    census = [(issue_date=Date(2024), end_date=Date(2024, 3, 1), event=true),
+              (issue_date=Date(2024), end_date=Date(2024, 12, 31), event=false)]
+    a = Anniversary(Year(1))
+    halves = Split(a, Cutpoints([Date(2024, 7, 2)]))
+    likelihood(s, model) = study_loglikelihood(0.19, exposure_table(Study(s, model), census))
+    @test likelihood(halves, EventIntensity()) ≈ likelihood(a, EventIntensity())
+    # The death is in the year (0.19) or in its first half (1 - sqrt(0.81) = 0.1).
+    @test likelihood(a, AnnualProbability()) ≈ log(0.19) + log(0.81)
+    @test likelihood(halves, AnnualProbability()) ≈ log(0.10) + log(0.81)
+end
+
 @testset "Pool observations before inference" begin
     study = Study(Anniversary(Year(1)), EventIntensity())
     census = [(issue_date=Date(2024), end_date=Date(2024, i, 1), face=100i, event=isodd(i)) for i in 1:3]

@@ -18,6 +18,7 @@ makedocs(;
         "Statistical assumptions" => "statistics.md",
         "Migrating from 2.x" => "migration.md",
         "API Reference" => "api.md",
+        "Design and internals" => "design.md",
     ],
     repo=Documenter.Remotes.GitHub("JuliaActuary", "ExperienceAnalysis.jl"),
     sitename="ExperienceAnalysis.jl",

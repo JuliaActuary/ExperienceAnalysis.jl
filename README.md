@@ -100,4 +100,5 @@ The tutorials use small datasets that you can check by hand. The [overview](docs
 - [Exposure conventions](docs/src/intervals.md): schedules, study dates, partial years and day counts.
 - [Statistical assumptions](docs/src/statistics.md): expected events, confidence limits and credibility.
 - [Migration guide](docs/src/migration.md): how to update code written for 2.x.
+- [Design and internals](docs/src/design.md): why the package is built this way and how to extend it.
 - [Simulation test](test/experience_machine.jl): compares actual with expected events over a leap cycle.

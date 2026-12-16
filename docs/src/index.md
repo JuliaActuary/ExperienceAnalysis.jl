@@ -219,3 +219,4 @@ All three stop at study end. A competing exit, such as a lapse in a mortality st
 - [Exposure conventions](intervals.md) covers calendar and anniversary schedules, custom cut dates, partial intervals and combining batches.
 - [Statistical assumptions](statistics.md) covers the expected-event formulas, count intervals and credibility.
 - The [API reference](api.md) lists signatures, keywords and return values.
+- [Design and internals](design.md) explains why the package is built this way and how to extend it. Read it before you change the code.

@@ -15,17 +15,16 @@ ExperienceAnalysis.jl turns policy records into exposure intervals. Use the inte
 
 ## Set up Julia
 
-The examples use ExperienceAnalysis 3 and Julia 1.10 or later. From a checkout of this version, start Julia in the repository root and run the following commands. A temporary environment keeps the tutorial separate from your other projects.
+The examples use ExperienceAnalysis 3 and Julia 1.10 or later. A temporary environment keeps the tutorial separate from your other projects.
 
 ```julia
 using Pkg
 Pkg.activate(; temp=true)
-Pkg.develop(path=pwd())
+Pkg.add("ExperienceAnalysis")
 using Dates, ExperienceAnalysis
-pkgversion(ExperienceAnalysis)
 ```
 
-For a registered 3.x release, use `Pkg.add(name="ExperienceAnalysis", version="3")` in your project instead of developing the checkout. Check that `pkgversion(ExperienceAnalysis)` reports 3.x. The basic and Bayesian tutorials require only the package and Julia's standard library. The optional [Turing tutorial](turing.md) and [model from issue](inception.md) share their own project.
+The basic and Bayesian tutorials require only the package and Julia's standard library. [Choose how deaths fall within a year](within_year.md) also uses MortalityTables.jl. The optional [Turing tutorial](turing.md) and [model from issue](inception.md) share their own project.
 
 ## How a study works
 

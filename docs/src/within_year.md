@@ -13,11 +13,11 @@ For other studies, `AnnualProbability()` is simpler and needs no table package.
 
 ## Set up the study
 
-Add MortalityTables 3 to your environment. ExperienceAnalysis itself does not need it.
+Add MortalityTables.jl to your environment. ExperienceAnalysis itself does not need it.
 
 ```julia
 using Pkg
-Pkg.add(name="MortalityTables", version="3")
+Pkg.add("MortalityTables")
 ```
 
 The census has four policies on older lives. The study covers calendar year 2024 and splits at policy anniversaries and January 1.

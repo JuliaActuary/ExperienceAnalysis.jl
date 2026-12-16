@@ -4,9 +4,11 @@
 
 ## 1. Load the example
 
-Start in the repository root of the 3.x checkout. The separate example environment specifies Turing 0.49 and loads ExperienceAnalysis from this checkout. It needs Julia 1.11 or later. Run these commands in a terminal.
+The example files are in the package repository, so download it first. They have their own environment with Turing 0.49, which needs Julia 1.11 or later. Run these commands in a terminal.
 
 ```sh
+git clone https://github.com/JuliaActuary/ExperienceAnalysis.jl
+cd ExperienceAnalysis.jl
 julia --project=examples/turing -e 'using Pkg; Pkg.instantiate()'
 julia --project=examples/turing examples/turing/checks.jl
 julia --project=examples/turing

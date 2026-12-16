@@ -5,7 +5,7 @@
     # because of three-value logic with nothing, need to compare egality at element level and confirm all are the same
     @testset "yearly" begin
         # policy spans study
-        @test exposure(
+        @test fixture_intervals(
             cy,
             Date(2010, 6, 10),
             Date(2013, 7, 1);
@@ -17,7 +17,7 @@
         ]
 
         # study spans policy
-        @test exposure(
+        @test fixture_intervals(
             cy,
             Date(2010, 6, 10),
             Date(2013, 7, 1);
@@ -33,7 +33,7 @@
 
     @testset "monthly" begin
         # policy spans study
-        @test exposure(
+        @test fixture_intervals(
             cm,
             Date(2010, 2, 10),
             Date(2012, 5, 15);
@@ -46,7 +46,7 @@
         ]
 
         # study spans policy
-        @test exposure(
+        @test fixture_intervals(
             cm,
             Date(2010, 2, 10),
             Date(2010, 3, 15);
@@ -61,7 +61,7 @@
     # weeks begin on Monday, the Julian calendar (this is a pun and I'm sorry)
     @testset "weekly" begin
         # policy spans study
-        @test exposure(
+        @test fixture_intervals(
             ExperienceAnalysis.Calendar(Week(1)),
             Date(2010, 2, 10),
             Date(2010, 2, 15);
@@ -74,7 +74,7 @@
         )]
 
         # study spans policy
-        @test exposure(
+        @test fixture_intervals(
             ExperienceAnalysis.Calendar(Week(1)),
             Date(2010, 2, 10),
             Date(2010, 2, 24);
@@ -89,7 +89,7 @@
 
     @testset "daily" begin
         # policy spans study
-        @test exposure(
+        @test fixture_intervals(
             ExperienceAnalysis.Calendar(Day(1)),
             Date(2010, 2, 10),
             Date(2010, 2, 15);
@@ -103,7 +103,7 @@
         ]
 
         # study spans policy
-        @test exposure(
+        @test fixture_intervals(
             ExperienceAnalysis.Calendar(Day(1)),
             Date(2010, 2, 20),
             Date(2010, 2, 24);
@@ -120,7 +120,7 @@
 
     @testset "study_start not defined" begin
         # study_start not defined, policy entirely before study_end
-        @test exposure(
+        @test fixture_intervals(
             cy,
             Date(2009, 5, 10),
             Date(2010, 6, 10);
@@ -131,7 +131,7 @@
         ]
 
         # study_start not defined, policy partially before study_end
-        @test exposure(
+        @test fixture_intervals(
             cy,
             Date(2011, 5, 10),
             Date(2012, 6, 10);
@@ -144,8 +144,8 @@
     end
 
     @testset "continued_exposure=true" begin
-        # continued_exposure does not extend beyond study end
-        @test exposure(
+        # Continuation stops at the calendar boundary before study end.
+        @test fixture_intervals(
             cy,
             Date(2009, 5, 10),
             Date(2010, 6, 10),
@@ -156,8 +156,8 @@
             (from = Date(2010, 1, 1), to = Date(2010, 12, 31), policy_timestep = nothing),
         ]
 
-        # continued_exposure does extend beyond study end
-        @test exposure(
+        # Study end caps continuation on November 30.
+        @test fixture_intervals(
             cy,
             Date(2009, 5, 10),
             Date(2010, 6, 10),
@@ -165,7 +165,7 @@
             study_end = Date(2010, 11, 30),
         ) == [
             (from = Date(2009, 5, 10), to = Date(2009, 12, 31), policy_timestep = nothing),
-            (from = Date(2010, 1, 1), to = Date(2010, 12, 31), policy_timestep = nothing),
+            (from = Date(2010, 1, 1), to = Date(2010, 11, 30), policy_timestep = nothing),
         ]
     end
 end
@@ -173,7 +173,7 @@ end
 @testset "Calendar validations" begin
     cy = ExperienceAnalysis.Calendar(Year(1))
     # from > to
-    @test_throws DomainError exposure(
+    @test_throws DomainError fixture_intervals(
         cy,
         Date(2010, 5, 10),
         Date(2010, 4, 10);
@@ -181,7 +181,7 @@ end
     )
 
     # study_start > study_end
-    @test_throws DomainError exposure(
+    @test_throws DomainError fixture_intervals(
         cy,
         Date(2010, 5, 10),
         Date(2010, 6, 10);
@@ -190,7 +190,7 @@ end
     )
 
     # policy not intersect study, too early
-    @test exposure(
+    @test fixture_intervals(
         cy,
         Date(2010, 5, 10),
         Date(2010, 6, 10);
@@ -199,7 +199,7 @@ end
     ) == []
 
     # policy not intersect study, too late
-    @test exposure(
+    @test fixture_intervals(
         cy,
         Date(2010, 5, 10),
         Date(2010, 6, 10);

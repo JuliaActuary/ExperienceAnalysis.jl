@@ -1,3 +1,16 @@
 [deps]
+DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+DocumenterCodeBlocks = "b6400b83-267f-4b55-9fd8-bffc853bdfd8"
 ExperienceAnalysis = "51cd30ab-a913-41ff-9b6f-9b78880a2ac2"
+LifeContingencies = "c8f0d631-89cd-4a1f-93d0-7542c3692561"
+MortalityTables = "4780e19d-04b9-53dc-86c2-9e9aa59b5a12"
+
+[sources]
+ExperienceAnalysis = {path = ".."}
+
+[compat]
+DataFrames = "1"
+DocumenterCodeBlocks = "1"
+LifeContingencies = "3"
+MortalityTables = "3"

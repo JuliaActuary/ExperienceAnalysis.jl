@@ -3,12 +3,12 @@ using Dates
 using Test
 
 py = ExperienceAnalysis.Anniversary(Year(1))
-pycy = ExperienceAnalysis.AnniversaryCalendar(Year(1), Year(1))
+pycy = Split(Anniversary(Year(1)), Calendar(Year(1)))
 cy = ExperienceAnalysis.Calendar(Year(1))
 
 @testset "broadcasting works" begin
     # Anniversary
-    @test exposure.(
+    @test fixture_intervals.(
         py,
         [Date(2020, 1, 1), Date(2021, 1, 1)],
         [Date(2022, 1, 1), Date(2023, 1, 1)],
@@ -25,7 +25,7 @@ cy = ExperienceAnalysis.Calendar(Year(1))
         ],
     ]
     # AnniversaryCalendar
-    @test exposure.(
+    @test fixture_intervals.(
         pycy,
         [Date(2020, 1, 1), Date(2021, 5, 1)],
         [Date(2022, 1, 1), Date(2022, 12, 31)],
@@ -36,7 +36,7 @@ cy = ExperienceAnalysis.Calendar(Year(1))
         left_partials = true,
     ) == [[], [(from = Date(2022, 06, 10), to = Date(2022, 12, 31), policy_timestep = 2)]]
     # Calendar
-    @test exposure.(
+    @test fixture_intervals.(
         cy,
         [Date(2020, 1, 1), Date(2021, 5, 1)],
         [Date(2022, 1, 1), Date(2022, 10, 31)],

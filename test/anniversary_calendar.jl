@@ -2,12 +2,12 @@ using ExperienceAnalysis
 using Dates
 using Test
 
-pycy = ExperienceAnalysis.AnniversaryCalendar(Year(1), Year(1))
-pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
+pycy = Split(Anniversary(Year(1)), Calendar(Year(1)))
+pmcm = Split(Anniversary(Month(1)), Calendar(Month(1)))
 
 @testset "AnniversaryCalendar, left_partial and start_date" begin
     @testset "study_start > from, study_start not on anniv, left partials do exist" begin
-        @test exposure(
+        @test fixture_intervals(
             pycy,
             Date(2020, 1, 2),
             Date(2022, 1, 2);
@@ -20,8 +20,8 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
             (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
             (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
         ]
-        # with continued exposure
-        @test exposure(
+        # A future event is censored. Both sides of the Jan 2 anniversary remain.
+        @test fixture_intervals(
             pycy,
             Date(2020, 1, 2),
             Date(2022, 1, 2),
@@ -32,10 +32,11 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
             left_partials = true,
         ) == [
             (from = Date(2020, 1, 10), to = Date(2020, 12, 31), policy_timestep = 1),
-            (from = Date(2021, 1, 1), to = Date(2021, 12, 10), policy_timestep = 1),
+            (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
+            (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
         ]
 
-        @test exposure(
+        @test fixture_intervals(
             pycy,
             Date(2020, 1, 2),
             Date(2022, 1, 2);
@@ -47,8 +48,8 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
             (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1)
             (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2)
         ]
-        # with continued exposure, goes beyond study end
-        @test exposure(
+        # Study end caps the event interval after late entry.
+        @test fixture_intervals(
             pycy,
             Date(2020, 1, 2),
             Date(2021, 1, 2),
@@ -59,13 +60,13 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
             left_partials = false,
         ) == [
             (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
-            (from = Date(2021, 1, 2), to = Date(2021, 12, 31), policy_timestep = 2),
+            (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
         ]
 
     end
 
     @testset "study_start > from, study_start on anniv, left partials do not exist" begin
-        @test exposure(
+        @test fixture_intervals(
                   pycy,
                   Date(2020, 1, 2),
                   Date(2022, 1, 2);
@@ -74,7 +75,7 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
                   right_partials = true,
                   left_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   pycy,
                   Date(2020, 1, 2),
                   Date(2022, 1, 2);
@@ -85,8 +86,8 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
               ) ==
               [(from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2)]
     end
-    # with continued exposure, goes beyond study end
-    @test exposure(
+    # Starting exactly on the anniversary leaves no partial on the left.
+    @test fixture_intervals(
         pycy,
         Date(2020, 1, 2),
         Date(2022, 1, 2),
@@ -96,7 +97,7 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
         right_partials = true,
         left_partials = true,
     ) == [(from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2)]
-    @test exposure(
+    @test fixture_intervals(
         pycy,
         Date(2020, 1, 2),
         Date(2022, 1, 2),
@@ -105,10 +106,10 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
         study_end = Date(2021, 12, 10),
         right_partials = true,
         left_partials = false,
-    ) == []
+    ) == [(from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2)]
 
     @testset "study_start < from, left partials do not exist" begin
-        @test exposure(
+        @test fixture_intervals(
                   pycy,
                   Date(2020, 1, 2),
                   Date(2022, 1, 2);
@@ -117,7 +118,7 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
                   right_partials = true,
                   left_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   pycy,
                   Date(2020, 1, 2),
                   Date(2022, 1, 2);
@@ -131,8 +132,8 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
                   (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
                   (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
               ]
-        # with continued exposure, goes beyond study end
-        @test exposure(
+        # Study end caps continuation with either left partial setting.
+        @test fixture_intervals(
                   pycy,
                   Date(2020, 1, 2),
                   Date(2021, 1, 2),
@@ -142,7 +143,7 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
                   right_partials = true,
                   left_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   pycy,
                   Date(2020, 1, 2),
                   Date(2021, 1, 2),
@@ -155,13 +156,13 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
               [
                   (from = Date(2020, 1, 2), to = Date(2020, 12, 31), policy_timestep = 1),
                   (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
-                  (from = Date(2021, 1, 2), to = Date(2021, 12, 31), policy_timestep = 2),
+                  (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
               ]
 
     end
 
     @testset "study_start == from, left partials do not exist" begin
-        @test exposure(
+        @test fixture_intervals(
                   pycy,
                   Date(2020, 1, 2),
                   Date(2022, 1, 2);
@@ -170,7 +171,7 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
                   right_partials = true,
                   left_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   pycy,
                   Date(2020, 1, 2),
                   Date(2022, 1, 2);
@@ -184,8 +185,8 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
                   (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
                   (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
               ]
-        # with continued exposure, goes beyond study end
-        @test exposure(
+        # Continuation stops on December 10, before the calendar boundary.
+        @test fixture_intervals(
             pycy,
             Date(2020, 1, 2),
             Date(2021, 1, 2),
@@ -197,9 +198,9 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
         ) == [
             (from = Date(2020, 1, 2), to = Date(2020, 12, 31), policy_timestep = 1),
             (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
-            (from = Date(2021, 1, 2), to = Date(2021, 12, 31), policy_timestep = 2),
+            (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
         ]
-        @test exposure(
+        @test fixture_intervals(
             pycy,
             Date(2020, 1, 2),
             Date(2021, 1, 2),
@@ -211,7 +212,7 @@ pmcm = ExperienceAnalysis.AnniversaryCalendar(Month(1), Month(1))
         ) == [
             (from = Date(2020, 1, 2), to = Date(2020, 12, 31), policy_timestep = 1),
             (from = Date(2021, 1, 1), to = Date(2021, 1, 1), policy_timestep = 1),
-            (from = Date(2021, 1, 2), to = Date(2021, 12, 31), policy_timestep = 2),
+            (from = Date(2021, 1, 2), to = Date(2021, 12, 10), policy_timestep = 2),
         ]
     end
 
@@ -219,7 +220,7 @@ end
 
 @testset "AnniversaryCalendar, right_partials and study_end" begin
     @testset "study_end >> to, right_partials has no impact" begin
-        @test exposure(
+        @test fixture_intervals(
                   pycy,
                   Date(2021, 1, 2),
                   Date(2022, 1, 2);
@@ -227,7 +228,7 @@ end
                   left_partials = true,
                   right_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   pycy,
                   Date(2021, 1, 2),
                   Date(2022, 1, 2);
@@ -241,7 +242,7 @@ end
                   (from = Date(2022, 1, 2), to = Date(2022, 1, 2), policy_timestep = 2),
               ]
         # with continued exposure, goes exactly to study end
-        @test exposure(
+        @test fixture_intervals(
                   pycy,
                   Date(2021, 1, 2),
                   Date(2022, 1, 2),
@@ -250,7 +251,7 @@ end
                   left_partials = true,
                   right_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   pycy,
                   Date(2021, 1, 2),
                   Date(2022, 1, 2),
@@ -268,7 +269,7 @@ end
     end
 
     @testset "study_end > to, right_partials removes intervals if `from + period > study_end`" begin
-        @test exposure(
+        @test fixture_intervals(
             pycy,
             Date(2021, 1, 2),
             Date(2022, 1, 2);
@@ -280,8 +281,8 @@ end
             (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 1),
             (from = Date(2022, 1, 2), to = Date(2022, 1, 2), policy_timestep = 2),
         ]
-        # with continued exposure, goes beyond study end
-        @test exposure(
+        # The calendar year and study end on the same day.
+        @test fixture_intervals(
             pycy,
             Date(2021, 1, 2),
             Date(2022, 1, 2),
@@ -295,7 +296,7 @@ end
             (from = Date(2022, 1, 2), to = Date(2022, 12, 31), policy_timestep = 2),
         ]
 
-        @test exposure(
+        @test fixture_intervals(
             pycy,
             Date(2021, 1, 2),
             Date(2022, 1, 2);
@@ -307,7 +308,7 @@ end
             (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 1),
             (from = Date(2022, 1, 2), to = Date(2022, 1, 2), policy_timestep = 2),
         ]
-        @test exposure(
+        @test fixture_intervals(
             pycy,
             Date(2021, 1, 2),
             Date(2022, 1, 2),
@@ -323,7 +324,7 @@ end
     end
 
     @testset "study_end == to and right_partials are removed" begin
-        @test exposure(
+        @test fixture_intervals(
             pycy,
             Date(2021, 1, 2),
             Date(2022, 1, 2);
@@ -335,8 +336,8 @@ end
             (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 1),
             (from = Date(2022, 1, 2), to = Date(2022, 1, 2), policy_timestep = 2),
         ]
-        # with continued exposure, goes beyond study end
-        @test exposure(
+        # An event on the final study day receives one day in the new policy year.
+        @test fixture_intervals(
             pycy,
             Date(2021, 1, 2),
             Date(2022, 1, 2),
@@ -347,10 +348,10 @@ end
         ) == [
             (from = Date(2021, 1, 2), to = Date(2021, 12, 31), policy_timestep = 1),
             (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 1),
-            (from = Date(2022, 1, 2), to = Date(2022, 12, 31), policy_timestep = 2),
+            (from = Date(2022, 1, 2), to = Date(2022, 1, 2), policy_timestep = 2),
         ]
 
-        @test exposure(
+        @test fixture_intervals(
             pycy,
             Date(2021, 1, 2),
             Date(2022, 1, 2);
@@ -360,9 +361,8 @@ end
         ) == [
             (from = Date(2021, 1, 2), to = Date(2021, 12, 31), policy_timestep = 1),
             (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 1),
-            (from = Date(2022, 1, 2), to = Date(2022, 1, 2), policy_timestep = 2),
         ]
-        @test exposure(
+        @test fixture_intervals(
             pycy,
             Date(2021, 1, 2),
             Date(2022, 1, 2),
@@ -377,7 +377,7 @@ end
     end
 
     @testset "study_end on day prior anniv, no right_partials exist" begin
-        @test exposure(
+        @test fixture_intervals(
                   pycy,
                   Date(2021, 1, 2),
                   Date(2022, 1, 2);
@@ -385,7 +385,7 @@ end
                   left_partials = true,
                   right_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   pycy,
                   Date(2021, 1, 2),
                   Date(2022, 1, 2);
@@ -393,7 +393,7 @@ end
                   left_partials = true,
                   right_partials = false,
               ) ==
-              exposure(
+              fixture_intervals(
                   pycy,
                   Date(2021, 1, 2),
                   Date(2022, 1, 2),
@@ -412,7 +412,7 @@ end
 
 @testset "AnniversaryCalendar, no right_partials with no left_partials" begin
     # empty if all exposures are partial
-    @test exposure(
+    @test fixture_intervals(
               pycy,
               Date(2021, 1, 2),
               Date(2022, 1, 2);
@@ -421,7 +421,7 @@ end
               left_partials = false,
               right_partials = false,
           ) ==
-          exposure(
+          fixture_intervals(
               pycy,
               Date(2021, 1, 2),
               Date(2022, 1, 2),
@@ -434,7 +434,7 @@ end
           [(from = Date("2022-01-01"), to = Date("2022-01-01"), policy_timestep = 1)]
 
     # no impact if no exposures are partial
-    @test exposure(
+    @test fixture_intervals(
               pycy,
               Date(2021, 1, 2),
               Date(2022, 1, 2),
@@ -444,7 +444,7 @@ end
               left_partials = false,
               right_partials = false,
           ) ==
-          exposure(
+          fixture_intervals(
               pycy,
               Date(2021, 1, 2),
               Date(2022, 1, 2),
@@ -460,7 +460,7 @@ end
               (from = Date(2022, 1, 2), to = Date(2022, 12, 31), policy_timestep = 2),
           ]
 
-    @test exposure(
+    @test fixture_intervals(
               pycy,
               Date(2021, 1, 2),
               Date(2022, 1, 2);
@@ -469,7 +469,7 @@ end
               left_partials = false,
               right_partials = false,
           ) ==
-          exposure(
+          fixture_intervals(
               pycy,
               Date(2021, 1, 2),
               Date(2022, 1, 2);
@@ -488,7 +488,7 @@ end
 @testset "AnniversaryCalendar, edge cases" begin
 
     @test last(
-        exposure(
+        fixture_intervals(
             pycy,
             Date(2014, 3, 26),
             Date(2022, 5, 15),
@@ -497,7 +497,7 @@ end
         ),
     ).to == Date(2022, 3, 31)
     @testset "works when anniversary is on new year" begin
-        @test exposure(
+        @test fixture_intervals(
             pycy,
             Date(2020, 1, 1),
             Date(2022, 1, 2),
@@ -511,7 +511,7 @@ end
             (from = Date(2021, 1, 1), to = Date(2021, 12, 31), policy_timestep = 2),
             (from = Date(2022, 1, 1), to = Date(2022, 1, 2), policy_timestep = 3),
         ]
-        @test exposure(
+        @test fixture_intervals(
             pycy,
             Date(2020, 1, 1),
             Date(2022, 1, 2),
@@ -528,7 +528,7 @@ end
     end
 
     @testset "works when anniversary is on first day of month, pmcm" begin
-        @test exposure(
+        @test fixture_intervals(
             pmcm,
             Date(2020, 12, 1),
             Date(2021, 2, 2);
@@ -541,7 +541,7 @@ end
             (from = Date(2021, 1, 1), to = Date(2021, 1, 31), policy_timestep = 2),
             (from = Date(2021, 2, 1), to = Date(2021, 2, 2), policy_timestep = 3),
         ]
-        @test exposure(
+        @test fixture_intervals(
             pmcm,
             Date(2020, 12, 1),
             Date(2021, 2, 2),
@@ -553,14 +553,14 @@ end
         ) == [
             (from = Date(2020, 12, 1), to = Date(2020, 12, 31), policy_timestep = 1),
             (from = Date(2021, 1, 1), to = Date(2021, 1, 31), policy_timestep = 2),
-            (from = Date(2021, 2, 1), to = Date(2021, 2, 28), policy_timestep = 3),
+            (from = Date(2021, 2, 1), to = Date(2021, 2, 5), policy_timestep = 3),
         ]
     end
 end
 
 @testset "AnniversaryCalendar validations" begin
     # from > to
-    @test_throws DomainError exposure(
+    @test_throws DomainError fixture_intervals(
         pycy,
         Date(2010, 5, 10),
         Date(2010, 4, 10);
@@ -568,7 +568,7 @@ end
     )
 
     # study_start > study_end
-    @test_throws DomainError exposure(
+    @test_throws DomainError fixture_intervals(
         pycy,
         Date(2010, 5, 10),
         Date(2010, 6, 10);
@@ -577,7 +577,7 @@ end
     )
 
     # policy not intersect study, too early
-    @test exposure(
+    @test fixture_intervals(
         pycy,
         Date(2010, 5, 10),
         Date(2010, 6, 10);
@@ -586,7 +586,7 @@ end
     ) == []
 
     # policy not intersect study, too late
-    @test exposure(
+    @test fixture_intervals(
         pycy,
         Date(2010, 5, 10),
         Date(2010, 6, 10);

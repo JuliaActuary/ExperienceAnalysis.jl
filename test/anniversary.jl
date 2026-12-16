@@ -8,7 +8,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
 @testset "Anniversary, left_partial and start_date" begin
     @testset "study_start > from, study_start not on anniv, left partials do exist" begin
         # Year(1), with left partials
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2020, 1, 1),
             Date(2022, 1, 1);
@@ -23,7 +23,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
 
         # exits before study start
         @test isempty(
-            exposure(
+            fixture_intervals(
                 py,
                 Date(2020, 1, 1),
                 Date(2020, 1, 5);
@@ -34,7 +34,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
             ),
         )
         # Year(1), without left partials
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2020, 1, 1),
             Date(2022, 1, 1);
@@ -44,7 +44,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
             left_partials = false,
         ) == [(from = Date(2021, 1, 1), to = Date(2021, 12, 10), policy_timestep = 2)]
         # Year(1), without left partials, check continued_exposure
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2020, 1, 1),
             Date(2022, 1, 1),
@@ -56,7 +56,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
         ) == [(from = Date(2021, 1, 1), to = Date(2021, 12, 10), policy_timestep = 2)]
 
         # Month(1), with left partials
-        @test exposure(
+        @test fixture_intervals(
             pm,
             Date(2020, 1, 1),
             Date(2020, 3, 1);
@@ -70,7 +70,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
             (from = Date(2020, 3, 1), to = Date(2020, 3, 1), policy_timestep = 3),
         ]
         # Month(1), without left partials
-        @test exposure(
+        @test fixture_intervals(
             pm,
             Date(2020, 1, 1),
             Date(2020, 3, 1);
@@ -83,7 +83,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
             (from = Date(2020, 3, 1), to = Date(2020, 3, 1), policy_timestep = 3),
         ]
         # Month(1), without left partials, check continued_exposure
-        @test exposure(
+        @test fixture_intervals(
             pm,
             Date(2020, 1, 1),
             Date(2020, 3, 1),
@@ -94,14 +94,14 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
             left_partials = false,
         ) == [
             (from = Date(2020, 2, 1), to = Date(2020, 2, 29), policy_timestep = 2),
-            (from = Date(2020, 3, 1), to = Date(2020, 3, 31), policy_timestep = 3),
+            (from = Date(2020, 3, 1), to = Date(2020, 3, 30), policy_timestep = 3),
         ]
 
     end
 
     @testset "study_start > from, study_start on anniv, left partials do not exist" begin
         # Year(1), same results for left partials or not
-        @test exposure(
+        @test fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1);
@@ -110,7 +110,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
                   right_partials = true,
                   left_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1);
@@ -122,7 +122,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
               [(from = Date(2021, 1, 1), to = Date(2021, 12, 10), policy_timestep = 2)]
 
         # Month(1), same results for left partials or not
-        @test exposure(
+        @test fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1);
@@ -131,7 +131,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
                   right_partials = true,
                   left_partials = false,
               ) ==
-              exposure(
+              fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1);
@@ -148,7 +148,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
 
     @testset "study_start < from, left partials do not exist" begin
         # Year(1), same results for left partials or not
-        @test exposure(
+        @test fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1);
@@ -157,7 +157,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
                   right_partials = true,
                   left_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1);
@@ -172,7 +172,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
               ]
 
         # Month(1), same results for left partials or not
-        @test exposure(
+        @test fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1);
@@ -181,7 +181,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
                   right_partials = true,
                   left_partials = false,
               ) ==
-              exposure(
+              fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1);
@@ -199,7 +199,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
 
     @testset "study_start == from, left partials do not exist" begin
         # Year(1), same results for left partials or not
-        @test exposure(
+        @test fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1);
@@ -208,7 +208,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
                   right_partials = true,
                   left_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1);
@@ -223,7 +223,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
               ]
 
         # Month(1), same results for left partials or not
-        @test exposure(
+        @test fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1);
@@ -232,7 +232,7 @@ pm = ExperienceAnalysis.Anniversary(Month(1))
                   right_partials = true,
                   left_partials = false,
               ) ==
-              exposure(
+              fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1);
@@ -253,7 +253,7 @@ end
 @testset "Anniversary, right_partials and study_end" begin
     @testset "study_end >> to, right_partials has no impact" begin
         # Year(1), same results for right partials or not
-        @test exposure(
+        @test fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1);
@@ -261,7 +261,7 @@ end
                   left_partials = true,
                   right_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1);
@@ -275,7 +275,7 @@ end
                   (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 3),
               ]
         # Year(1), same results for right partials or not, with continued_exposure
-        @test exposure(
+        @test fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1),
@@ -284,7 +284,7 @@ end
                   left_partials = true,
                   right_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1),
@@ -299,7 +299,7 @@ end
                   (from = Date(2022, 1, 1), to = Date(2022, 12, 31), policy_timestep = 3),
               ]
         # Month(1), same results for right partials or not
-        @test exposure(
+        @test fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1);
@@ -308,7 +308,7 @@ end
                   left_partials = true,
                   right_partials = false,
               ) ==
-              exposure(
+              fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1);
@@ -323,7 +323,7 @@ end
                   (from = Date(2020, 3, 1), to = Date(2020, 3, 1), policy_timestep = 3),
               ]
         # Month(1), same results for right partials or not, with continued_exposure
-        @test exposure(
+        @test fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1),
@@ -333,7 +333,7 @@ end
                   left_partials = true,
                   right_partials = false,
               ) ==
-              exposure(
+              fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1),
@@ -352,7 +352,7 @@ end
 
     @testset "study_end > to, right_partials removes intervals if `from + period > study_end` regardless of `to`" begin
         # Year(1), right partials
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2020, 1, 1),
             Date(2022, 1, 1);
@@ -366,7 +366,7 @@ end
         ]
 
         # Year(1), right partials, with continued_exposure
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2020, 1, 1),
             Date(2022, 1, 1),
@@ -377,13 +377,11 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 12, 31), policy_timestep = 1),
             (from = Date(2021, 1, 1), to = Date(2021, 12, 31), policy_timestep = 2),
-            (from = Date(2022, 1, 1), to = Date(2022, 12, 31), policy_timestep = 3),
+            (from = Date(2022, 1, 1), to = Date(2022, 1, 2), policy_timestep = 3),
         ]
 
         # Year(1), no right partials, with/without continued_exposure
-        # QUESTION: Should the first component of this keep the last exposure
-        # since it is shorter due to a termination, not because it was cut off by study end?
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2020, 1, 1),
             Date(2022, 1, 1);
@@ -393,9 +391,8 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 12, 31), policy_timestep = 1),
             (from = Date(2021, 1, 1), to = Date(2021, 12, 31), policy_timestep = 2),
-            (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 3),
         ]
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2020, 1, 1),
             Date(2022, 1, 1),
@@ -409,7 +406,7 @@ end
         ]
 
         # Month(1), right partials
-        @test exposure(
+        @test fixture_intervals(
             pm,
             Date(2020, 1, 1),
             Date(2020, 3, 1);
@@ -423,7 +420,7 @@ end
             (from = Date(2020, 3, 1), to = Date(2020, 3, 1), policy_timestep = 3),
         ]
         # Month(1), right partials, with continued_exposure
-        @test exposure(
+        @test fixture_intervals(
             pm,
             Date(2020, 1, 1),
             Date(2020, 3, 1),
@@ -435,10 +432,10 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 1, 31), policy_timestep = 1),
             (from = Date(2020, 2, 1), to = Date(2020, 2, 29), policy_timestep = 2),
-            (from = Date(2020, 3, 1), to = Date(2020, 3, 31), policy_timestep = 3),
+            (from = Date(2020, 3, 1), to = Date(2020, 3, 30), policy_timestep = 3),
         ]
         # Month(1), no right partials, with/without continued_exposure
-        @test exposure(
+        @test fixture_intervals(
             pm,
             Date(2020, 1, 1),
             Date(2020, 3, 1);
@@ -449,9 +446,8 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 1, 31), policy_timestep = 1),
             (from = Date(2020, 2, 1), to = Date(2020, 2, 29), policy_timestep = 2),
-            (from = Date(2020, 3, 1), to = Date(2020, 3, 1), policy_timestep = 3),
         ]
-        @test exposure(
+        @test fixture_intervals(
             pm,
             Date(2020, 1, 1),
             Date(2020, 3, 1),
@@ -468,7 +464,7 @@ end
 
     @testset "study_end == to, right_partials are removed" begin
         # Year(1), with right_partials
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2020, 1, 1),
             Date(2022, 1, 1);
@@ -481,7 +477,7 @@ end
             (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 3),
         ]
         # Year(1), with right_partials, with continued_exposure
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2020, 1, 1),
             Date(2022, 1, 1),
@@ -492,10 +488,10 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 12, 31), policy_timestep = 1),
             (from = Date(2021, 1, 1), to = Date(2021, 12, 31), policy_timestep = 2),
-            (from = Date(2022, 1, 1), to = Date(2022, 12, 31), policy_timestep = 3),
+            (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 3),
         ]
         # Year(1), with right_partials, with/without continued_exposure
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2020, 1, 1),
             Date(2022, 1, 1);
@@ -505,9 +501,8 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 12, 31), policy_timestep = 1),
             (from = Date(2021, 1, 1), to = Date(2021, 12, 31), policy_timestep = 2),
-            (from = Date(2022, 1, 1), to = Date(2022, 1, 1), policy_timestep = 3),
         ]
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2020, 1, 1),
             Date(2022, 1, 1),
@@ -521,7 +516,7 @@ end
         ]
 
         # Month(1), right partials
-        @test exposure(
+        @test fixture_intervals(
             pm,
             Date(2020, 1, 1),
             Date(2020, 3, 1);
@@ -535,7 +530,7 @@ end
             (from = Date(2020, 3, 1), to = Date(2020, 3, 1), policy_timestep = 3),
         ]
         # Month(1), right partials, with continued_exposure
-        @test exposure(
+        @test fixture_intervals(
             pm,
             Date(2020, 1, 1),
             Date(2020, 3, 1),
@@ -547,10 +542,10 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 1, 31), policy_timestep = 1),
             (from = Date(2020, 2, 1), to = Date(2020, 2, 29), policy_timestep = 2),
-            (from = Date(2020, 3, 1), to = Date(2020, 3, 31), policy_timestep = 3),
+            (from = Date(2020, 3, 1), to = Date(2020, 3, 1), policy_timestep = 3),
         ]
         # Month(1), no right partials, with/without continued_exposure
-        @test exposure(
+        @test fixture_intervals(
             pm,
             Date(2020, 1, 1),
             Date(2020, 3, 1);
@@ -561,9 +556,8 @@ end
         ) == [
             (from = Date(2020, 1, 1), to = Date(2020, 1, 31), policy_timestep = 1),
             (from = Date(2020, 2, 1), to = Date(2020, 2, 29), policy_timestep = 2),
-            (from = Date(2020, 3, 1), to = Date(2020, 3, 1), policy_timestep = 3),
         ]
-        @test exposure(
+        @test fixture_intervals(
             pm,
             Date(2020, 1, 1),
             Date(2020, 3, 1),
@@ -580,7 +574,7 @@ end
 
     @testset "study_end on day prior anniv, no right_partials exist" begin
         # Year(1), with/without continued_exposure/right_partials
-        @test exposure(
+        @test fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1);
@@ -588,7 +582,7 @@ end
                   left_partials = true,
                   right_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1);
@@ -596,7 +590,7 @@ end
                   left_partials = true,
                   right_partials = false,
               ) ==
-              exposure(
+              fixture_intervals(
                   py,
                   Date(2020, 1, 1),
                   Date(2022, 1, 1),
@@ -610,7 +604,7 @@ end
                   (from = Date(2021, 1, 1), to = Date(2021, 12, 31), policy_timestep = 2),
               ]
         # Month(1), with/without continued_exposure/right_partials
-        @test exposure(
+        @test fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1);
@@ -618,7 +612,7 @@ end
                   left_partials = true,
                   right_partials = true,
               ) ==
-              exposure(
+              fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1);
@@ -626,7 +620,7 @@ end
                   left_partials = true,
                   right_partials = false,
               ) ==
-              exposure(
+              fixture_intervals(
                   pm,
                   Date(2020, 1, 1),
                   Date(2020, 3, 1),
@@ -645,7 +639,7 @@ end
 
 @testset "Anniversary, edge cases" begin
     @testset "Year(1) works for years starting on leap day" begin
-        @test exposure(
+        @test fixture_intervals(
             py,
             Date(2016, 2, 29),
             Date(2025, 1, 2);
@@ -663,7 +657,7 @@ end
         ]
     end
     @testset "Month(1) does not clip to month endings" begin
-        exposure(
+        @test fixture_intervals(
             pm,
             Date(2022, 1, 31),
             Date(2022, 5, 1);
@@ -682,7 +676,7 @@ end
 
 @testset "Anniversary validations" begin
     # from > to
-    @test_throws DomainError exposure(
+    @test_throws DomainError fixture_intervals(
         py,
         Date(2010, 5, 10),
         Date(2010, 4, 10);
@@ -690,7 +684,7 @@ end
     )
 
     # study_start > study_end
-    @test_throws DomainError exposure(
+    @test_throws DomainError fixture_intervals(
         py,
         Date(2010, 5, 10),
         Date(2010, 6, 10);
@@ -699,7 +693,7 @@ end
     )
 
     # policy not intersect study, too early
-    @test exposure(
+    @test fixture_intervals(
         py,
         Date(2010, 5, 10),
         Date(2010, 6, 10);
@@ -708,7 +702,7 @@ end
     ) == []
 
     # policy not intersect study, too late
-    @test exposure(
+    @test fixture_intervals(
         py,
         Date(2010, 5, 10),
         Date(2010, 6, 10);

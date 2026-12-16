@@ -1,0 +1,3 @@
+/* Show DataFrames as plain tables: hide the "4×6 DataFrame" line and the row of column types. */
+.content div:has(+ div.data-frame) { display: none; }
+.content table.data-frame thead tr.columnLabelRow + tr.columnLabelRow { display: none; }

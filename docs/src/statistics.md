@@ -2,17 +2,30 @@
 
 ## Expected events
 
-Choose the input and event convention together. Let `t` be the exposure in years for one row.
+The model sets two things for each row: how much exposure counts, and how your rate becomes an expected number of events.
 
-| Observation model | Input | Expected events | Target event exposure |
-|:---|:---|:---|:---|
-| `AnnualProbability()` | Annual probability `q` between 0 and 1 | `1 - (1 - q)^t` | Continue through the earlier of interval end and study end. See [Events in a partial policy year](#Events-in-a-partial-policy-year). |
-| `IntervalProbability()` | Probability `p` for the row, between 0 and 1 | `p` | The same as `AnnualProbability()` |
-| `EventIntensity()` | Nonnegative annual intensity `m` | `m * t` | Through the event day |
+### Exposure of a row
 
-`AnnualProbability()` uses a constant force within each row. To use uniform deaths or another assumption, supply the probability for each row with `IntervalProbability()`. [Choose how deaths fall within a year](within_year.md) shows how. With `AnnualProbability()` and `EventIntensity()`, split wherever the rate changes. Competing exits stop on their recorded dates. The observed `rate` is `actual` divided by `exposure`. With partial intervals it need not equal a fitted annual probability.
+If the target event, such as a death, happens in the row, the model decides where exposure stops:
 
-When lapses compete with deaths, `AnnualProbability()` and `IntervalProbability()` give an approximate expected count and binary likelihood. A death receives the rest of the observation window even if the policy might otherwise have lapsed before the window closed. When exit dates are available, use `EventIntensity()` to model the death intensity over actual time at risk. If lapse and mortality depend on shared risk factors, account for them in the model.
+- `AnnualProbability()` and `IntervalProbability()` count to the end of the interval. See [Events in a partial policy year](#Events-in-a-partial-policy-year).
+- `EventIntensity()` counts through the day of the event.
+
+Any other exit, such as a lapse, stops exposure on its recorded day. No model counts exposure after the study end.
+
+### From a rate to expected events
+
+You supply a rate in the `expected` argument of `exposure_table`. The `expected` column in the result is the expected number of events. Let `t` be the `exposure` of the row in years:
+
+| Model | Rate you supply | Expected events in the row |
+|:---|:---|:---|
+| `AnnualProbability()` | `q`, the probability for a full year | `1 - (1 - q)^t` |
+| `IntervalProbability()` | `p`, the probability for this row | `p` |
+| `EventIntensity()` | `m`, the intensity per year | `m * t` |
+
+### One death under each model
+
+The insured dies on March 31 and the study ends on June 30. Each model gets the same assumption, a constant intensity of 0.04 per year, in the form it needs:
 
 ```@example rates
 using Dates, DataFrames, ExperienceAnalysis
@@ -22,12 +35,35 @@ census = DataFrame(
     end_date = [Date(2025, 3, 31)],
     event = [true],
 )
-central_study = Study(Anniversary(Year(1)), EventIntensity())
-central = exposure_table(central_study, census; expected = 0.04)
 
-@assert only(central).expected ≈ 0.04 * 90 / 365 # hide
-DataFrame(experience_summary(central))
+m = 0.04                     # intensity per year
+q = 1 - exp(-m)              # probability for a full year
+p = 1 - exp(-m * 181 / 365)  # probability for January 1 to June 30
+
+function death_row(model, rate)
+    study = Study(Anniversary(Year(1)), model; study_end = Date(2025, 6, 30))
+    return only(exposure_table(study, census; expected = rate))
+end
+
+deaths = [
+    death_row(AnnualProbability(), q),
+    death_row(IntervalProbability(), p),
+    death_row(EventIntensity(), m),
+]
+
+@assert deaths[1].expected ≈ deaths[2].expected ≈ p # hide
+@assert deaths[3].expected ≈ 0.04 * 90 / 365 # hide
+select(DataFrame(deaths), :model, :until, :exposure, :actual, :expected)
 ```
+
+The probability models count all 181 days to the study end, although the insured died in March. The intensity model counts 90 days.
+
+### Points to check
+
+- **Constant force.** `AnnualProbability()` uses a constant force within each row. For uniform deaths or another assumption, calculate `p` for each row and use `IntervalProbability()`. See [Choose how deaths fall within a year](within_year.md).
+- **Rates that change.** With `AnnualProbability()` and `EventIntensity()`, start a new row wherever the rate changes.
+- **Observed rate.** The `rate` in a summary is `actual` divided by `exposure`. With partial intervals it need not equal a fitted annual probability.
+- **Lapses.** A probability model counts the rest of the interval after a death, but the policy might have lapsed in that time. Its expected deaths and likelihood are then approximate. If you have exit dates, use `EventIntensity()`. If lapse and mortality depend on the same risk factors, include them in the model.
 
 ## Confidence intervals
 
